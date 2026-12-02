@@ -36,6 +36,9 @@ It only adds one new table, `portfolio_items`. It never changes or deletes your 
 
 Photos: the default model cannot see images, so it titles them from the filename and what you tell it. To have photos described automatically, set `NVIDIA_VISION_MODEL` in `wrangler.jsonc` to a vision model from your NVIDIA catalog (untested).
 
+## Bringing over your old site content
+Open the site, tap **Owner**, then tap **Bring over my old site content** in the chat. It reads what the old Lord Kaelen site stored in that same browser (including anything you edited in its admin), or, if there is none, the original site content shipped in `public/old-site-seed.json`. It adds about 18 items (about, contact links, press and writing, services, projects, the tech hub) and skips anything already there, so it is safe to tap twice. Placeholder text and unconfirmed job-history entries are left out. Photos are not copied (they were files in the old code): upload them with **+**.
+
 ## Changing settings later
 - Non-secret settings (`OWNER_NAME`, `NVIDIA_MODEL`) live in `wrangler.jsonc`; edit and commit.
 - To change a secret, edit it in GitHub and click **Actions → Deploy portfolio → Run workflow**.

@@ -130,6 +130,14 @@ export default {
       if (p === '/api/collections' && m === 'GET') return J({ items: (await env.DB.prepare('SELECT collection,COUNT(*) n FROM portfolio_items GROUP BY collection ORDER BY n DESC').all()).results });
       if (p === '/api/auth' && m === 'POST') return isOwner(req, env) ? J({ ok: true }) : J({ error: 'Wrong key.' }, 401);
       if (p === '/api/chat' && m === 'POST') return await chat(req, env);
+      if (p === '/api/import' && m === 'POST') {
+        if (!isOwner(req, env)) return J({ error: 'Owner key needed.' }, 401);
+        const b = await req.json().catch(() => ({})), its = (b.items || []).filter(i => i && i.title).slice(0, 100);
+        const st = env.DB.prepare('INSERT INTO portfolio_items(collection,title,body,tags,media,data) SELECT ?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM portfolio_items WHERE collection=? AND title=?)');
+        const res = its.length ? await env.DB.batch(its.map(i => { const c = slug(i.collection), t = String(i.title).slice(0, 200); return st.bind(c, t, String(i.body || '').slice(0, 4000), S(i.tags || []), M(i.media), S(i.data || {}), c, t) })) : [];
+        const added = res.reduce((n, r) => n + (r.meta?.changes || 0), 0);
+        return J({ added, skipped: its.length - added });
+      }
       if (p === '/api/upload' && m === 'POST') {
         if (!isOwner(req, env)) return J({ error: 'Owner key needed.' }, 401);
         const name = decodeURIComponent(req.headers.get('x-name') || 'file'), type = req.headers.get('content-type') || 'application/octet-stream', buf = await req.arrayBuffer();

@@ -93,8 +93,8 @@ function detail(i){const ims=(i.media||[]).filter(isImg),oth=(i.media||[]).filte
 document.addEventListener('click',e=>{const c=e.target.closest('.card');if(!c)return;const id=+c.dataset.id,i=[...all,...(c.closest('.cards')?.__items||[])].find(x=>x.id===id);if(i)detail(i)});
 /* ---- chat ---- */
 const log=$('#log'),scroll=()=>log.scrollTop=log.scrollHeight;
-function hero(){log.innerHTML=`<div class="hero"><h1>${owner?'Add to your portfolio':'Ask me anything'}</h1><p>${owner?'Chat or drop files. I file them into the gallery for you.':'This portfolio is a conversation. Ask about my work, quizzes, writing or how to reach me.'}</p><div class="chips">${(owner?['Add these photos to the gallery','Turn this CSV into my baseball quiz','What is in my portfolio now?']:['What have you built?','Show me the baseball quiz','How can I contact you?']).map(s=>`<button class="chip">${esc(s)}</button>`).join('')}</div></div>`}
-log.onclick=e=>{const c=e.target.closest('.chip');if(c)send(c.textContent)};
+function hero(){log.innerHTML=`<div class="hero"><h1>${owner?'Add to your portfolio':'Ask me anything'}</h1><p>${owner?'Chat or drop files. I file them into the gallery for you.':'This portfolio is a conversation. Ask about my work, quizzes, writing or how to reach me.'}</p><div class="chips">${(owner?['Add these photos to the gallery','Turn this CSV into my baseball quiz','What is in my portfolio now?']:['What have you built?','Show me the baseball quiz','How can I contact you?']).map(s=>`<button class="chip">${esc(s)}</button>`).join('')}${owner&&!ls.get('pf_imported')?'<button class="chip" data-imp="1">Bring over my old site content</button>':''}</div></div>`}
+log.onclick=e=>{const c=e.target.closest('.chip');if(c)c.dataset.imp?importOld():send(c.textContent)};
 const bub=(c,t)=>{const d=document.createElement('div');d.className='m '+c;d.textContent=t;log.append(d);scroll();return d};
 async function send(text){text=(text??$('#tx').value).trim();if(busy||(!text&&!files.length))return;if(!hist.length)log.innerHTML='';
   const fs=files;files=[];renderFiles();$('#tx').value='';size();
@@ -109,6 +109,29 @@ async function send(text){text=(text??$('#tx').value).trim();if(busy||(!text&&!f
 $('#f').onsubmit=e=>{e.preventDefault();send()};
 const size=()=>{const t=$('#tx');t.style.height='auto';t.style.height=Math.min(t.scrollHeight,140)+'px'};
 $('#tx').oninput=size;$('#tx').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!/Mobi|Android/i.test(navigator.userAgent)){e.preventDefault();send()}};
+/* ---- bring over old-site content (from this browser's old admin edits, else the original seed) ---- */
+/*MAP*/
+const clean=t=>/placeholder|what problem was|what was built|what changed|replace with|paste the|add (the |your |real |dates|employer|campaigns|linkedin|a )/i.test(t||'')?'':String(t||'').trim();
+function mapOld(d){const o=[],a=d.assets||{};let skipped=0;
+  o.push({collection:'about',title:'About Kelly Lemayian (Lord Kaelen)',tags:['about','bio'],body:[a.lk?.line,'Kelly Lemayian goes by Lord Kaelen. He is from Kajiado South, Kenya.',a.kt?.line&&'Business: Kaelen Technologies. '+a.kt.line,'He runs a tech hub in Kajiado South with Ligospace, a human synchronization space for potential, opportunity and action.'].filter(Boolean).join('\n\n')});
+  const s=d.social||{},links=Object.fromEntries(Object.entries(s).filter(([,v])=>v));
+  if(Object.keys(links).length)o.push({collection:'contact',title:'Contact and links',body:'Ways to reach Kelly.',tags:['contact'],data:links});
+  for(const c of d.chronicle||[])o.push({collection:'chronicle',title:c.title,body:clean(c.blurb)||[c.type,c.outlet,c.year].filter(Boolean).join(' · '),tags:[c.type,c.year].filter(Boolean),data:Object.fromEntries(Object.entries({year:c.year,type:c.type,outlet:c.outlet,url:c.url}).filter(([,v])=>v))});
+  for(const x of d.experience||[]){if(x.needsReview){skipped++;continue}o.push({collection:'experience',title:x.role+' · '+x.org,body:clean(x.summary),tags:x.tags||[],data:{period:x.period}})}
+  for(const v of d.services||[])o.push({collection:'services',title:v.t,body:v.d,tags:['service']});
+  for(const p of d.projects||[]){const body=[p.tagline,clean(p.summary),clean(p.challenge)&&'Challenge: '+clean(p.challenge),clean(p.approach)&&'Approach: '+clean(p.approach),clean(p.result)&&'Result: '+clean(p.result)].filter(Boolean).join('\n');
+    o.push({collection:'projects',title:p.title,body,tags:p.tags||[],data:Object.fromEntries(Object.entries({year:p.year,live_url:p.liveUrl,repo_url:p.repoUrl}).filter(([,v])=>v))})}
+  return{items:o,skipped}}
+/*ENDMAP*/
+async function importOld(){if(busy)return;if(!hist.length)log.innerHTML='';busy=true;const w=bub('a','Looking for your old site content…');
+  try{let raw=null;try{raw=JSON.parse(ls.get('kl_data_v3'))}catch{}
+    const src=raw?'this browser, including any edits you made in the old admin':'the original site content';
+    if(!raw)raw=await(await fetch('/old-site-seed.json')).json();
+    const{items,skipped}=mapOld(raw),r=await api('/api/import',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({items})});
+    ls.set('pf_imported','1');all=[];cols=[];
+    w.textContent=`Brought over ${r.added} items from ${src}.${r.skipped?` ${r.skipped} were already there.`:''}${skipped?` I left out ${skipped} unconfirmed job-history entries from the old site. Tell me your real roles and I will add them.`:''}`}
+  catch(e){w.className='m e';w.textContent=e.message}
+  busy=false;scroll()}
 /* ---- uploads ---- */
 const renderFiles=()=>$('#fl').innerHTML=files.map(f=>`<span>${esc(f.name)}</span>`).join('');
 $('#att').onclick=()=>$('#fi').click();
