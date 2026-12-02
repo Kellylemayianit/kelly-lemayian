@@ -55,10 +55,20 @@ ${owner ? `The owner is signed in and can add content by chatting. Use add_items
 
 const strip = t => String(t || '').replace(/<think>[\s\S]*?(<\/think>|$)/g, '').trim();
 const oaTools = d => d.map(x => ({ type: 'function', function: { name: x.name, description: x.description, parameters: x.input_schema } }));
-async function llm(env, body) {
-  const r = await fetch((env.NVIDIA_URL || 'https://integrate.api.nvidia.com/v1').replace(/\/$/, '') + '/chat/completions', { method: 'POST', headers: { authorization: 'Bearer ' + env.NVIDIA_API_KEY, 'content-type': 'application/json' }, body: JSON.stringify(body) });
-  if (!r.ok) { const t = await r.text().catch(() => ''); throw new Error(r.status === 401 || r.status === 403 ? 'NVIDIA rejected the API key. Check NVIDIA_API_KEY.' : r.status === 429 ? 'NVIDIA is rate limiting this key (free tier is about 40 requests a minute). Wait a moment and try again.' : `The AI service answered ${r.status}. ${t.slice(0, 160)}`) }
-  return r.json();
+// NVIDIA retires hosted models from time to time (HTTP 404/410). We try NVIDIA_MODEL, then NVIDIA_FALLBACK_MODELS (comma list), then these, and remember the one that works.
+const DEFAULT_MODELS = ['nvidia/nemotron-3.5-lightning-30b-a3b', 'nvidia/nemotron-3-nano-30b-a3b', 'meta/llama-3.3-70b-instruct'];
+let goodModel = '';
+const chatModels = env => [...new Set([goodModel, env.NVIDIA_MODEL, ...(env.NVIDIA_FALLBACK_MODELS || '').split(',').map(x => x.trim()), ...DEFAULT_MODELS].filter(Boolean))];
+async function llm(env, body, models = chatModels(env)) {
+  const url = (env.NVIDIA_URL || 'https://integrate.api.nvidia.com/v1').replace(/\/$/, '') + '/chat/completions', gone = [];
+  for (const model of models) {
+    const r = await fetch(url, { method: 'POST', headers: { authorization: 'Bearer ' + env.NVIDIA_API_KEY, 'content-type': 'application/json' }, body: JSON.stringify({ ...body, model }) });
+    if (r.status === 404 || r.status === 410) { gone.push(model); if (model === goodModel) goodModel = ''; continue }
+    if (!r.ok) { const t = await r.text().catch(() => ''); throw new Error(r.status === 401 || r.status === 403 ? 'NVIDIA rejected the API key. Check NVIDIA_API_KEY.' : r.status === 429 ? 'NVIDIA is rate limiting this key (free tier is about 40 requests a minute). Wait a moment and try again.' : `The AI service answered ${r.status}. ${t.slice(0, 160)}`) }
+    if (model !== env.NVIDIA_VISION_MODEL) goodModel = model;
+    return r.json();
+  }
+  throw new Error(`These NVIDIA models are no longer available: ${gone.join(', ')}. Set NVIDIA_MODEL in wrangler.jsonc to a current free model from build.nvidia.com.`);
 }
 // Optional: only runs when NVIDIA_VISION_MODEL is set. Text-only models cannot see photos, so a vision model writes a caption first.
 async function describe(env, url) {
@@ -67,7 +77,7 @@ async function describe(env, url) {
     if (!r.ok) return '';
     const u = new Uint8Array(await r.arrayBuffer()); if (u.length > 3e6) return '';
     let s = ''; for (let k = 0; k < u.length; k += 8192) s += String.fromCharCode(...u.subarray(k, k + 8192));
-    const d = await llm(env, { model: env.NVIDIA_VISION_MODEL, max_tokens: 120, temperature: 0.2, messages: [{ role: 'user', content: [{ type: 'text', text: 'Describe this photo in one or two plain sentences for a gallery caption.' }, { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + btoa(s) } }] }] });
+    const d = await llm(env, { max_tokens: 120, temperature: 0.2, messages: [{ role: 'user', content: [{ type: 'text', text: 'Describe this photo in one or two plain sentences for a gallery caption.' }, { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + btoa(s) } }] }] }, [env.NVIDIA_VISION_MODEL]);
     return strip(d.choices?.[0]?.message?.content);
   } catch { return '' }
 }
@@ -94,7 +104,7 @@ async function chat(req, env) {
   const msgs = [{ role: 'system', content: SYS(env, owner) }, ...hist, { role: 'user', content: (text || '(files)') + note }], out = {}; let answer = '';
   try {
     for (let n = 0; n < 6; n++) {
-      const d = await llm(env, { model: env.NVIDIA_MODEL || 'nvidia/nemotron-3-super-120b-a12b', messages: msgs, tools: oaTools(owner ? [...READ, ...WRITE] : READ), tool_choice: 'auto', max_tokens: 1600, temperature: 0.2 });
+      const d = await llm(env, { messages: msgs, tools: oaTools(owner ? [...READ, ...WRITE] : READ), tool_choice: 'auto', max_tokens: 1600, temperature: 0.2 });
       const m = d.choices?.[0]?.message;
       if (!m) return J({ error: 'The AI service returned nothing.' }, 502);
       if (strip(m.content)) answer = strip(m.content);

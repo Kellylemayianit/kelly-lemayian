@@ -4,7 +4,7 @@
 import { execSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 const run = c => execSync(c, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
-const list = () => JSON.parse(process.env.D1_LIST_JSON || run('npx --yes wrangler@4 d1 list --json'));
+const list = () => { const o = process.env.D1_LIST_JSON || run('npx --yes wrangler@4 d1 list --json'); return JSON.parse(o.slice(o.indexOf('['), o.lastIndexOf(']') + 1)) };
 let dbs = list(), want = (process.env.D1_DATABASE_NAME || '').trim(), pick;
 if (want) pick = dbs.find(d => d.name === want);
 else {

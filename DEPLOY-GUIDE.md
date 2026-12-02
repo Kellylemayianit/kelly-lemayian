@@ -47,6 +47,7 @@ Photos: the default model cannot see images, so it titles them from the filename
 | Fails with an authentication or permission error on a Cloudflare step | The API token is missing **D1 → Edit**, or `CLOUDFLARE_ACCOUNT_ID` is wrong. Recreate the token and update the secret. |
 | Fails at "Deploy" about a secret | One of the seven GitHub secrets is missing or misnamed. |
 | Chat says "NVIDIA rejected the API key" | Re-save `NVIDIA_API_KEY` (no spaces, starts `nvapi-`) and re-run. |
+| "No longer available" / answered 404 or 410 | NVIDIA retired the model. The Worker already tries two backups on its own. To pick one yourself, change `NVIDIA_MODEL` in `wrangler.jsonc` to a current free model from build.nvidia.com and commit. |
 | "NVIDIA is rate limiting this key" | Free tier is about 40 requests a minute. Wait a minute. |
 | Upload says "Cloudinary: Invalid Signature" | A Cloudinary secret was copied wrong. Re-save all three and re-run. |
 | The AI says it added things but the gallery is empty | Free models sometimes skip the save. Say "use add_items to save that now", or try another `NVIDIA_MODEL`. |
