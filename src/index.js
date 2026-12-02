@@ -50,34 +50,66 @@ async function runTool(env, name, i, out, owner) {
 }
 
 const SYS = (env, owner) => `You are the assistant inside the personal portfolio of ${env.OWNER_NAME || 'the owner'}. Today is ${new Date().toISOString().slice(0, 10)}.
-Visitors browse a gallery and chat with you. Answer only from list_items results; never invent projects, dates, scores or contact details. Call list_items before answering anything about the owner's work, so matching items appear as cards. If nothing matches, say so. Keep answers short, plain prose, no headings.
+Visitors browse a gallery and chat with you. Answer only from list_items results; never invent projects, dates, scores or contact details. Call list_items before answering anything about the owner's work, so matching items appear as cards. If nothing matches, say so. Keep answers short, plain prose, no headings. Never say you added, changed or deleted something unless the tool result confirms it.
 ${owner ? `The owner is signed in and can add content by chatting. Use add_items: pick a collection slug (photos, projects, baseball-quiz, writing, contact, about, or a new one), a clear title, a short body, tags, media URLs from uploaded files, and extra fields in data. For CSV/JSON/text uploads, create one item per row (max 100 per call). For images, look at them and write a title, a one-line description and tags; put the file URL in media. Confirm what you added in one sentence. Ask before deleting anything.` : 'The visitor cannot change anything.'}`;
 
+const strip = t => String(t || '').replace(/<think>[\s\S]*?(<\/think>|$)/g, '').trim();
+const oaTools = d => d.map(x => ({ type: 'function', function: { name: x.name, description: x.description, parameters: x.input_schema } }));
+async function llm(env, body) {
+  const r = await fetch((env.NVIDIA_URL || 'https://integrate.api.nvidia.com/v1').replace(/\/$/, '') + '/chat/completions', { method: 'POST', headers: { authorization: 'Bearer ' + env.NVIDIA_API_KEY, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  if (!r.ok) { const t = await r.text().catch(() => ''); throw new Error(r.status === 401 || r.status === 403 ? 'NVIDIA rejected the API key. Check NVIDIA_API_KEY.' : r.status === 429 ? 'NVIDIA is rate limiting this key (free tier is about 40 requests a minute). Wait a moment and try again.' : `The AI service answered ${r.status}. ${t.slice(0, 160)}`) }
+  return r.json();
+}
+// Optional: only runs when NVIDIA_VISION_MODEL is set. Text-only models cannot see photos, so a vision model writes a caption first.
+async function describe(env, url) {
+  try {
+    const r = await fetch(url.replace('/upload/', '/upload/w_1024,q_auto,f_jpg/'));
+    if (!r.ok) return '';
+    const u = new Uint8Array(await r.arrayBuffer()); if (u.length > 3e6) return '';
+    let s = ''; for (let k = 0; k < u.length; k += 8192) s += String.fromCharCode(...u.subarray(k, k + 8192));
+    const d = await llm(env, { model: env.NVIDIA_VISION_MODEL, max_tokens: 120, temperature: 0.2, messages: [{ role: 'user', content: [{ type: 'text', text: 'Describe this photo in one or two plain sentences for a gallery caption.' }, { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + btoa(s) } }] }] });
+    return strip(d.choices?.[0]?.message?.content);
+  } catch { return '' }
+}
+
 async function chat(req, env) {
-  if (!env.ANTHROPIC_API_KEY) return J({ error: 'ANTHROPIC_API_KEY is not set on the Worker.' }, 503);
+  if (!env.NVIDIA_API_KEY) return J({ error: 'NVIDIA_API_KEY is not set on the Worker.' }, 503);
   const b = await req.json().catch(() => ({})), owner = isOwner(req, env);
   const text = String(b.text || '').slice(0, 6000), files = owner ? (b.files || []).slice(0, 6) : [];
   if (!text && !files.length) return J({ error: 'Write a message first.' }, 400);
   const hist = (b.history || []).slice(-12).map(m => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.text || '(no text)').slice(0, 4000) }));
   while (hist.length && hist[0].role !== 'user') hist.shift();
   while (hist.length && hist.at(-1).role === 'user') hist.pop();
-  const content = [];
-  for (const f of files) if (f.url?.startsWith(CDN) && /^image\//.test(f.type || '')) content.push({ type: 'image', source: { type: 'url', url: f.url.replace('/upload/', '/upload/w_1200,q_auto,f_jpg/') } });
-  content.push({ type: 'text', text: text + (files.length ? '\n\nUploaded files (use these URLs in media):\n' + files.map(f => `- ${f.url || '(text file, not stored)'} (${f.name}, ${f.type})${f.text ? '\n  content:\n' + f.text : ''}`).join('\n') : '') });
-  const msgs = [...hist, { role: 'user', content }], out = {}; let answer = '';
-  for (let n = 0; n < 6; n++) {
-    const r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' }, body: JSON.stringify({ model: env.ANTHROPIC_MODEL || 'claude-sonnet-5-5', max_tokens: 1500, system: SYS(env, owner), tools: owner ? [...READ, ...WRITE] : READ, messages: msgs }) });
-    const d = await r.json();
-    if (!r.ok) return J({ error: d.error?.message || 'The AI request failed.' }, 502);
-    msgs.push({ role: 'assistant', content: d.content });
-    answer += d.content.filter(c => c.type === 'text').map(c => c.text).join('');
-    const calls = d.content.filter(c => c.type === 'tool_use');
-    if (d.stop_reason !== 'tool_use' || !calls.length) break;
-    const res = [];
-    for (const c of calls) { let v; try { v = await runTool(env, c.name, c.input || {}, out, owner) } catch (e) { v = { error: String(e.message || e) } } res.push({ type: 'tool_result', tool_use_id: c.id, content: JSON.stringify(v).slice(0, 12000) }) }
-    msgs.push({ role: 'user', content: res });
+  let note = '';
+  if (files.length) {
+    const lines = [];
+    for (const f of files) {
+      let line = `- ${f.url?.startsWith(CDN) ? f.url : '(text file, not stored)'} (${f.name}, ${f.type})`;
+      if (f.url?.startsWith(CDN) && /^image\//.test(f.type || '') && env.NVIDIA_VISION_MODEL) { const ds = await describe(env, f.url); if (ds) line += `\n  looks like: ${ds}` }
+      if (f.text) line += '\n  content:\n' + String(f.text).slice(0, 24000);
+      lines.push(line);
+    }
+    note = '\n\nUploaded files (use these URLs in media):\n' + lines.join('\n');
   }
-  return J({ text: answer.trim() || 'Done.', items: (out.items || []).slice(0, 12), changed: !!out.changed });
+  const msgs = [{ role: 'system', content: SYS(env, owner) }, ...hist, { role: 'user', content: (text || '(files)') + note }], out = {}; let answer = '';
+  try {
+    for (let n = 0; n < 6; n++) {
+      const d = await llm(env, { model: env.NVIDIA_MODEL || 'nvidia/nemotron-3-super-120b-a12b', messages: msgs, tools: oaTools(owner ? [...READ, ...WRITE] : READ), tool_choice: 'auto', max_tokens: 1600, temperature: 0.2 });
+      const m = d.choices?.[0]?.message;
+      if (!m) return J({ error: 'The AI service returned nothing.' }, 502);
+      if (strip(m.content)) answer = strip(m.content);
+      const calls = m.tool_calls || [];
+      if (!calls.length) break;
+      msgs.push({ role: 'assistant', content: m.content || null, tool_calls: calls });
+      for (const c of calls) {
+        let v, inp = {};
+        try { inp = JSON.parse(c.function.arguments || '{}') } catch { v = { error: 'The tool arguments were not valid JSON.' } }
+        if (!v) try { v = await runTool(env, c.function.name, inp, out, owner) } catch (e) { v = { error: String(e.message || e) } }
+        msgs.push({ role: 'tool', tool_call_id: c.id, content: JSON.stringify(v).slice(0, 12000) });
+      }
+    }
+  } catch (e) { return J({ error: String(e.message || e) }, 502) }
+  return J({ text: answer || 'Done.', items: (out.items || []).slice(0, 12), changed: !!out.changed });
 }
 
 export default {
