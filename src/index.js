@@ -12,11 +12,11 @@ async function list(env, { collection, q, limit = 60 } = {}) {
   const w = [], b = [];
   if (collection) { w.push('collection=?'); b.push(slug(collection)) }
   if (q) { w.push('(title LIKE ? OR body LIKE ? OR tags LIKE ? OR data LIKE ?)'); const l = `%${q}%`; b.push(l, l, l, l) }
-  const sql = `SELECT * FROM items${w.length ? ' WHERE ' + w.join(' AND ') : ''} ORDER BY pinned DESC, id DESC LIMIT ?`;
+  const sql = `SELECT * FROM portfolio_items${w.length ? ' WHERE ' + w.join(' AND ') : ''} ORDER BY pinned DESC, id DESC LIMIT ?`;
   return (await env.DB.prepare(sql).bind(...b, Math.min(limit, 200)).all()).results.map(row);
 }
 async function add(env, items) {
-  const st = env.DB.prepare('INSERT INTO items(collection,title,body,tags,media,data) VALUES(?,?,?,?,?,?)');
+  const st = env.DB.prepare('INSERT INTO portfolio_items(collection,title,body,tags,media,data) VALUES(?,?,?,?,?,?)');
   const its = items.filter(i => i && i.title).slice(0, 100);
   if (its.length) await env.DB.batch(its.map(i => st.bind(slug(i.collection), String(i.title).slice(0, 200), String(i.body || '').slice(0, 4000), S(i.tags || []), M(i.media), S(i.data || {}))));
   return its.length;
@@ -29,7 +29,7 @@ async function upd(env, { id, ...f }) {
   if (f.media !== undefined) { c.push('media=?'); b.push(M(f.media)) }
   if (f.pinned !== undefined) { c.push('pinned=?'); b.push(f.pinned ? 1 : 0) }
   if (!c.length) return { error: 'Nothing to change.' };
-  await env.DB.prepare(`UPDATE items SET ${c.join(',')} WHERE id=?`).bind(...b, id).run();
+  await env.DB.prepare(`UPDATE portfolio_items SET ${c.join(',')} WHERE id=?`).bind(...b, id).run();
   return { ok: true };
 }
 
@@ -45,7 +45,7 @@ async function runTool(env, name, i, out, owner) {
   out.changed = true;
   if (name === 'add_items') return { added: await add(env, i.items || []) };
   if (name === 'update_item') return upd(env, i);
-  if (name === 'delete_item') { await env.DB.prepare('DELETE FROM items WHERE id=?').bind(i.id).run(); return { ok: true } }
+  if (name === 'delete_item') { await env.DB.prepare('DELETE FROM portfolio_items WHERE id=?').bind(i.id).run(); return { ok: true } }
   return { error: 'Unknown tool.' };
 }
 
@@ -117,7 +117,7 @@ export default {
     const u = new URL(req.url), p = u.pathname, m = req.method;
     try {
       if (p === '/api/items' && m === 'GET') return J({ items: await list(env, { collection: u.searchParams.get('collection') || '', q: u.searchParams.get('q') || '' }) });
-      if (p === '/api/collections' && m === 'GET') return J({ items: (await env.DB.prepare('SELECT collection,COUNT(*) n FROM items GROUP BY collection ORDER BY n DESC').all()).results });
+      if (p === '/api/collections' && m === 'GET') return J({ items: (await env.DB.prepare('SELECT collection,COUNT(*) n FROM portfolio_items GROUP BY collection ORDER BY n DESC').all()).results });
       if (p === '/api/auth' && m === 'POST') return isOwner(req, env) ? J({ ok: true }) : J({ error: 'Wrong key.' }, 401);
       if (p === '/api/chat' && m === 'POST') return await chat(req, env);
       if (p === '/api/upload' && m === 'POST') {
