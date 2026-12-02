@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en" data-theme="dark"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Portfolio · Chat and Gallery</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet">
+<style>
+:root{--g:#2563eb;--g2:#38bdf8;--t:#f05a1f;--o:#ffb44d;--bg:#060d1f;--card:#0e1b3a;--card2:#13234b;--ink:#e8efff;--mut:#9db0d6;--ln:#1f3160;--r:14px;--fh:'Playfair Display',Georgia,serif;--fb:Inter,system-ui,sans-serif}
+[data-theme=light]{--bg:#f2f6ff;--card:#fff;--card2:#eaf0ff;--ink:#0b1633;--mut:#51628a;--ln:#d6e0f5}
+*{box-sizing:border-box}html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 15.5px/1.6 var(--fb);display:flex;flex-direction:column;padding-top:env(safe-area-inset-top,0)}
+button,input,textarea{font:inherit;color:inherit}img{display:block;max-width:100%}[hidden]{display:none!important}
+header{display:flex;align-items:center;gap:12px;padding:10px 16px;border-bottom:1px solid var(--ln);background:var(--bg);position:sticky;top:0;z-index:5}
+.brand{font:700 1.15rem var(--fh);margin-right:auto;white-space:nowrap}.brand i{color:var(--o);font-style:normal}
+.seg{display:flex;background:var(--card);border:1px solid var(--ln);border-radius:99px;padding:3px}
+.seg a{padding:6px 16px;border-radius:99px;color:var(--mut);text-decoration:none;font-weight:600;font-size:.88rem}
+.seg a.on{background:var(--g);color:#fff}
+.ib{background:transparent;border:1px solid var(--ln);border-radius:99px;padding:6px 12px;cursor:pointer;font-size:.82rem;color:var(--mut)}
+.ib.on{color:var(--o);border-color:var(--o)}
+main{flex:1;min-height:0;display:flex;flex-direction:column}
+.view{flex:1;min-height:0;display:flex;flex-direction:column}
+/* chat */
+#log{flex:1;overflow-y:auto;padding:20px 16px;display:flex;flex-direction:column;gap:14px;max-width:820px;width:100%;margin:0 auto}
+.hero{margin:auto 0;text-align:center;padding:20px 0}.hero h1{font:700 clamp(1.7rem,5vw,2.5rem) var(--fh);margin:0 0 8px}.hero p{color:var(--mut);margin:0 auto 18px;max-width:480px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+.chip{border:1px solid var(--ln);background:var(--card);border-radius:99px;padding:8px 14px;cursor:pointer;font-size:.88rem}.chip:hover{border-color:var(--g2)}
+.m{max-width:88%;padding:10px 14px;border-radius:var(--r);white-space:pre-wrap;word-wrap:break-word}
+.m.u{align-self:flex-end;background:var(--g);color:#fff;border-bottom-right-radius:4px}
+.m.a{align-self:flex-start;background:var(--card);border:1px solid var(--ln);border-bottom-left-radius:4px}
+.m.e{align-self:center;color:#ff8f8f;font-size:.88rem}
+.m small{display:block;color:var(--mut);font-size:.78rem;margin-top:4px}
+.cards{align-self:stretch;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.dots span{display:inline-block;width:6px;height:6px;margin-right:4px;border-radius:50%;background:var(--mut);animation:b 1s infinite}.dots span:nth-child(2){animation-delay:.15s}.dots span:nth-child(3){animation-delay:.3s}
+@keyframes b{50%{opacity:.2}}
+form{display:flex;gap:8px;align-items:flex-end;padding:10px 16px calc(10px + env(safe-area-inset-bottom,0));max-width:820px;width:100%;margin:0 auto}
+form .box{flex:1;background:var(--card);border:1px solid var(--ln);border-radius:var(--r);padding:8px 12px}
+textarea{width:100%;border:0;background:transparent;resize:none;outline:0;max-height:140px;font-size:16px}
+.files{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}.files span{background:var(--card2);border-radius:8px;padding:2px 8px;font-size:.78rem}
+.send,.att{border:0;border-radius:50%;width:42px;height:42px;cursor:pointer;flex:none;font-size:1.1rem}
+.send{background:var(--t);color:#fff}.send:disabled{opacity:.5}.att{background:var(--card);border:1px solid var(--ln)}
+/* gallery */
+#gal{overflow-y:auto;padding:18px 16px 40px;max-width:1100px;width:100%;margin:0 auto}
+.pills{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+.pill{border:1px solid var(--ln);background:transparent;border-radius:99px;padding:6px 14px;cursor:pointer;font-size:.84rem}.pill.on{background:var(--g);border-color:var(--g);color:#fff}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px}
+.card{background:var(--card);border:1px solid var(--ln);border-radius:var(--r);overflow:hidden;cursor:pointer;text-align:left;padding:0;display:flex;flex-direction:column;transition:transform .15s,border-color .15s}
+.card:hover{transform:translateY(-2px);border-color:var(--g2)}
+.card img{width:100%;aspect-ratio:4/3;object-fit:cover}.card div{padding:10px 12px}
+.card b{display:block;font-size:.95rem;line-height:1.3}.card em{font-style:normal;color:var(--mut);font-size:.76rem;text-transform:capitalize}
+.card p{margin:4px 0 0;color:var(--mut);font-size:.84rem;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.empty{color:var(--mut);text-align:center;padding:60px 0}
+/* modal */
+#modal{position:fixed;inset:0;background:#000b;display:flex;align-items:center;justify-content:center;padding:16px;z-index:20}
+.sheet{background:var(--card);border:1px solid var(--ln);border-radius:var(--r);max-width:640px;width:100%;max-height:90vh;overflow:auto}
+.sheet img{width:100%}.sheet .in{padding:16px 18px}.sheet h2{font:700 1.3rem var(--fh);margin:0 0 6px}
+.sheet dl{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:.9rem;margin:12px 0 0}.sheet dt{color:var(--mut);text-transform:capitalize}.sheet dd{margin:0;word-break:break-word}
+.tag{display:inline-block;background:var(--card2);border-radius:99px;padding:1px 10px;font-size:.74rem;margin:8px 6px 0 0}
+.sheet input{width:100%;background:var(--bg);border:1px solid var(--ln);border-radius:8px;padding:10px;margin:10px 0;font-size:16px}
+.btn{background:var(--g);color:#fff;border:0;border-radius:8px;padding:9px 16px;font-weight:600;cursor:pointer}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style></head><body>
+<header><div class="brand">Lord <i>Kaelen</i></div>
+<nav class="seg"><a href="#/chat" id="t-chat">Chat</a><a href="#/gallery" id="t-gal">Gallery</a></nav>
+<button class="ib" id="own">Owner</button><button class="ib" id="th" aria-label="Theme">◐</button></header>
+<main>
+<section class="view" id="v-chat"><div id="log"></div>
+<form id="f"><button type="button" class="att" id="att" hidden aria-label="Attach files">+</button><input type="file" id="fi" multiple hidden>
+<div class="box"><div class="files" id="fl"></div><textarea id="tx" rows="1" placeholder="Ask about my work…"></textarea></div>
+<button class="send" id="sd" aria-label="Send">↑</button></form></section>
+<section class="view" id="v-gal" hidden><div id="gal"></div></section>
+</main><div id="modal" hidden></div>
+<script>
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ls={get:k=>{try{return localStorage.getItem(k)}catch{return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch{}},del:k=>{try{localStorage.removeItem(k)}catch{}}};
+let key=ls.get('pf_key')||'',owner=false,hist=[],files=[],busy=false,cols=[],all=[];
+document.documentElement.dataset.theme=ls.get('pf_theme')||'dark';
+$('#th').onclick=()=>{const t=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=t;ls.set('pf_theme',t)};
+const api=async(p,o={})=>{const r=await fetch(p,{...o,headers:{...(key?{'x-key':key}:{}),...o.headers}});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'Request failed ('+r.status+')');return d};
+const isImg=k=>/\.(jpe?g|png|webp|gif|avif)$/i.test(k),img=i=>(i.media||[]).find(isImg);
+/* ---- owner mode ---- */
+function setOwner(on){owner=on;$('#own').classList.toggle('on',on);$('#own').textContent=on?'Owner ✓':'Owner';$('#att').hidden=!on;$('#tx').placeholder=on?'Add or ask… drop photos, CSVs, notes':'Ask about my work…';if(!hist.length)hero()}
+async function verify(){if(!key)return setOwner(false);try{await api('/api/auth',{method:'POST'});setOwner(true)}catch{key='';ls.del('pf_key');setOwner(false)}}
+$('#own').onclick=()=>{if(owner){key='';ls.del('pf_key');return setOwner(false)}
+  modal(`<div class="in"><h2>Owner key</h2><p style="color:var(--mut)">Unlocks adding content by chat and file upload.</p><input id="k" type="password" autocomplete="current-password" placeholder="Your WRITE_KEY"><button class="btn" id="kg">Unlock</button> <span id="ke" style="color:#ff8f8f"></span></div>`);
+  $('#kg').onclick=async()=>{key=$('#k').value.trim();try{await api('/api/auth',{method:'POST'});ls.set('pf_key',key);setOwner(true);modal()}catch(e){key='';$('#ke').textContent=e.message}}};
+function modal(h){const m=$('#modal');if(!h){m.hidden=true;m.innerHTML='';return}m.innerHTML=`<div class="sheet">${h}</div>`;m.hidden=false}
+$('#modal').onclick=e=>{if(e.target.id==='modal')modal()};document.onkeydown=e=>{if(e.key==='Escape')modal()};
+/* ---- cards + detail ---- */
+const card=i=>{const m=img(i);return`<button class="card" data-id="${i.id}">${m?`<img src="/media/${encodeURIComponent(m)}" alt="${esc(i.title)}" loading="lazy">`:''}<div><em>${esc(i.collection.replace(/-/g,' '))}</em><b>${esc(i.title)}</b>${i.body?`<p>${esc(i.body)}</p>`:''}</div></button>`};
+function detail(i){const ims=(i.media||[]).filter(isImg),oth=(i.media||[]).filter(k=>!isImg(k)),d=Object.entries(i.data||{});
+  modal(`${ims.map(k=>`<img src="/media/${encodeURIComponent(k)}" alt="${esc(i.title)}">`).join('')}<div class="in"><em style="color:var(--mut);text-transform:capitalize">${esc(i.collection.replace(/-/g,' '))}</em><h2>${esc(i.title)}</h2><div style="white-space:pre-wrap">${esc(i.body)}</div>
+  ${d.length?`<dl>${d.map(([k,v])=>`<dt>${esc(k)}</dt><dd>${/^https?:\/\//.test(v)?`<a href="${esc(v)}" target="_blank" rel="noopener" style="color:var(--g2)">${esc(v)}</a>`:esc(typeof v==='object'?JSON.stringify(v):v)}</dd>`).join('')}</dl>`:''}
+  ${oth.map(k=>`<p><a href="/media/${encodeURIComponent(k)}" style="color:var(--g2)">Download ${esc(k.slice(9))}</a></p>`).join('')}${(i.tags||[]).map(t=>`<span class="tag">${esc(t)}</span>`).join('')}</div>`)}
+document.addEventListener('click',e=>{const c=e.target.closest('.card');if(!c)return;const id=+c.dataset.id,i=[...all,...(c.closest('.cards')?.__items||[])].find(x=>x.id===id);if(i)detail(i)});
+/* ---- chat ---- */
+const log=$('#log'),scroll=()=>log.scrollTop=log.scrollHeight;
+function hero(){log.innerHTML=`<div class="hero"><h1>${owner?'Add to your portfolio':'Ask me anything'}</h1><p>${owner?'Chat or drop files. I file them into the gallery for you.':'This portfolio is a conversation. Ask about my work, quizzes, writing or how to reach me.'}</p><div class="chips">${(owner?['Add these photos to the gallery','Turn this CSV into my baseball quiz','What is in my portfolio now?']:['What have you built?','Show me the baseball quiz','How can I contact you?']).map(s=>`<button class="chip">${esc(s)}</button>`).join('')}</div></div>`}
+log.onclick=e=>{const c=e.target.closest('.chip');if(c)send(c.textContent)};
+const bub=(c,t)=>{const d=document.createElement('div');d.className='m '+c;d.textContent=t;log.append(d);scroll();return d};
+async function send(text){text=(text??$('#tx').value).trim();if(busy||(!text&&!files.length))return;if(!hist.length)log.innerHTML='';
+  const fs=files;files=[];renderFiles();$('#tx').value='';size();
+  const u=bub('u',text||'(files)');if(fs.length)u.innerHTML+=`<small>${fs.map(f=>esc(f.name)).join(', ')}</small>`;
+  busy=true;$('#sd').disabled=true;const w=bub('a','');w.innerHTML='<span class="dots"><span></span><span></span><span></span></span>';
+  try{const r=await api('/api/chat',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({text,history:hist,files:fs})});
+    w.textContent=r.text;hist.push({role:'user',text:text||'(files)'},{role:'assistant',text:r.text});
+    if(r.items?.length){const c=document.createElement('div');c.className='cards';c.__items=r.items;c.innerHTML=r.items.map(card).join('');log.append(c)}
+    if(r.changed){all=[];cols=[]}}
+  catch(e){w.className='m e';w.textContent=e.message}
+  busy=false;$('#sd').disabled=false;scroll()}
+$('#f').onsubmit=e=>{e.preventDefault();send()};
+const size=()=>{const t=$('#tx');t.style.height='auto';t.style.height=Math.min(t.scrollHeight,140)+'px'};
+$('#tx').oninput=size;$('#tx').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!/Mobi|Android/i.test(navigator.userAgent)){e.preventDefault();send()}};
+/* ---- uploads ---- */
+const renderFiles=()=>$('#fl').innerHTML=files.map(f=>`<span>${esc(f.name)}</span>`).join('');
+$('#att').onclick=()=>$('#fi').click();
+$('#fi').onchange=async e=>{for(const f of e.target.files){try{const d=await api('/api/upload',{method:'POST',headers:{'x-name':encodeURIComponent(f.name),'content-type':f.type||'application/octet-stream'},body:f});files.push(d);renderFiles()}catch(x){bub('e',f.name+': '+x.message)}}e.target.value=''};
+/* ---- gallery ---- */
+async function gallery(col){const g=$('#gal');if(!all.length){g.innerHTML='<p class="empty">Loading…</p>';try{[all,cols]=await Promise.all([api('/api/items').then(d=>d.items),api('/api/collections').then(d=>d.items)])}catch(e){g.innerHTML=`<p class="empty">${esc(e.message)}</p>`;return}}
+  const list=col?all.filter(i=>i.collection===col):all;
+  g.innerHTML=`<div class="pills"><a class="pill ${col?'':'on'}" href="#/gallery" style="text-decoration:none;color:inherit">All · ${all.length}</a>${cols.map(c=>`<a class="pill ${c.collection===col?'on':''}" href="#/gallery/${esc(c.collection)}" style="text-decoration:none;color:inherit">${esc(c.collection.replace(/-/g,' '))} · ${c.n}</a>`).join('')}</div>
+  ${list.length?`<div class="grid">${list.map(card).join('')}</div>`:'<p class="empty">Nothing here yet. Ask the chat to add something.</p>'}`}
+/* ---- router ---- */
+function route(){const [,v,c]=(location.hash||'#/chat').split('/'),g=v==='gallery';$('#v-chat').hidden=g;$('#v-gal').hidden=!g;$('#t-chat').classList.toggle('on',!g);$('#t-gal').classList.toggle('on',g);if(g)gallery(c?decodeURIComponent(c):'')}
+addEventListener('hashchange',route);route();hero();verify();
+</script></body></html>
