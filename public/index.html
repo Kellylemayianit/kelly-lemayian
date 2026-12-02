@@ -75,7 +75,7 @@ let key=ls.get('pf_key')||'',owner=false,hist=[],files=[],busy=false,cols=[],all
 document.documentElement.dataset.theme=ls.get('pf_theme')||'dark';
 $('#th').onclick=()=>{const t=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=t;ls.set('pf_theme',t)};
 const api=async(p,o={})=>{const r=await fetch(p,{...o,headers:{...(key?{'x-key':key}:{}),...o.headers}});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'Request failed ('+r.status+')');return d};
-const isImg=k=>/\.(jpe?g|png|webp|gif|avif)$/i.test(k),img=i=>(i.media||[]).find(isImg);
+const isImg=k=>/\.(jpe?g|png|webp|gif|avif)$/i.test(k.split('?')[0]),img=i=>(i.media||[]).find(isImg),th=(u,w)=>u.replace('/upload/','/upload/f_auto,q_auto,w_'+w+'/');
 /* ---- owner mode ---- */
 function setOwner(on){owner=on;$('#own').classList.toggle('on',on);$('#own').textContent=on?'Owner ✓':'Owner';$('#att').hidden=!on;$('#tx').placeholder=on?'Add or ask… drop photos, CSVs, notes':'Ask about my work…';if(!hist.length)hero()}
 async function verify(){if(!key)return setOwner(false);try{await api('/api/auth',{method:'POST'});setOwner(true)}catch{key='';ls.del('pf_key');setOwner(false)}}
@@ -85,11 +85,11 @@ $('#own').onclick=()=>{if(owner){key='';ls.del('pf_key');return setOwner(false)}
 function modal(h){const m=$('#modal');if(!h){m.hidden=true;m.innerHTML='';return}m.innerHTML=`<div class="sheet">${h}</div>`;m.hidden=false}
 $('#modal').onclick=e=>{if(e.target.id==='modal')modal()};document.onkeydown=e=>{if(e.key==='Escape')modal()};
 /* ---- cards + detail ---- */
-const card=i=>{const m=img(i);return`<button class="card" data-id="${i.id}">${m?`<img src="/media/${encodeURIComponent(m)}" alt="${esc(i.title)}" loading="lazy">`:''}<div><em>${esc(i.collection.replace(/-/g,' '))}</em><b>${esc(i.title)}</b>${i.body?`<p>${esc(i.body)}</p>`:''}</div></button>`};
+const card=i=>{const m=img(i);return`<button class="card" data-id="${i.id}">${m?`<img src="${esc(th(m,600))}" alt="${esc(i.title)}" loading="lazy">`:''}<div><em>${esc(i.collection.replace(/-/g,' '))}</em><b>${esc(i.title)}</b>${i.body?`<p>${esc(i.body)}</p>`:''}</div></button>`};
 function detail(i){const ims=(i.media||[]).filter(isImg),oth=(i.media||[]).filter(k=>!isImg(k)),d=Object.entries(i.data||{});
-  modal(`${ims.map(k=>`<img src="/media/${encodeURIComponent(k)}" alt="${esc(i.title)}">`).join('')}<div class="in"><em style="color:var(--mut);text-transform:capitalize">${esc(i.collection.replace(/-/g,' '))}</em><h2>${esc(i.title)}</h2><div style="white-space:pre-wrap">${esc(i.body)}</div>
+  modal(`${ims.map(k=>`<img src="${esc(th(k,1100))}" alt="${esc(i.title)}">`).join('')}<div class="in"><em style="color:var(--mut);text-transform:capitalize">${esc(i.collection.replace(/-/g,' '))}</em><h2>${esc(i.title)}</h2><div style="white-space:pre-wrap">${esc(i.body)}</div>
   ${d.length?`<dl>${d.map(([k,v])=>`<dt>${esc(k)}</dt><dd>${/^https?:\/\//.test(v)?`<a href="${esc(v)}" target="_blank" rel="noopener" style="color:var(--g2)">${esc(v)}</a>`:esc(typeof v==='object'?JSON.stringify(v):v)}</dd>`).join('')}</dl>`:''}
-  ${oth.map(k=>`<p><a href="/media/${encodeURIComponent(k)}" style="color:var(--g2)">Download ${esc(k.slice(9))}</a></p>`).join('')}${(i.tags||[]).map(t=>`<span class="tag">${esc(t)}</span>`).join('')}</div>`)}
+  ${oth.map(k=>`<p><a href="${esc(k)}" target="_blank" rel="noopener" style="color:var(--g2)">Open ${esc(decodeURIComponent(k.split('/').pop()))}</a></p>`).join('')}${(i.tags||[]).map(t=>`<span class="tag">${esc(t)}</span>`).join('')}</div>`)}
 document.addEventListener('click',e=>{const c=e.target.closest('.card');if(!c)return;const id=+c.dataset.id,i=[...all,...(c.closest('.cards')?.__items||[])].find(x=>x.id===id);if(i)detail(i)});
 /* ---- chat ---- */
 const log=$('#log'),scroll=()=>log.scrollTop=log.scrollHeight;

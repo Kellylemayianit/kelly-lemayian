@@ -3,13 +3,14 @@ Two interfaces, one site. **Chat** (`#/chat`) is the front door: visitors ask ab
 
 ## How it works
 - D1 table `items` (collection, title, body, tags, media, data JSON). A "collection" is just a label: photos, projects, baseball-quiz, writing, contact. New kinds of content need no migration.
-- R2 bucket keeps uploaded files, served from `/media/<key>`.
+- Cloudinary stores uploaded images and files. The database keeps only their URLs, and the gallery asks Cloudinary for resized, optimised versions.
 - Worker `/api/chat`: Claude with tools. Visitors get `list_items` only (read-only). With the owner key, it also gets `add_items`, `update_item`, `delete_item`. Images are looked at by the AI to write titles and tags; CSV/JSON/text files are read and turned into one item per row.
 - Tap **Owner** in the header and enter your key to unlock adding and the + file button.
 
-## Deploy (GitHub Actions, same style as the research desk)
-Secrets: `CLOUDFLARE_API_TOKEN` (Edit Cloudflare Workers + D1 Edit + R2 Edit), `CLOUDFLARE_ACCOUNT_ID`, `WRITE_KEY` (a long passphrase you invent), `ANTHROPIC_API_KEY`.
-Commit to `main`. The first deploy creates the D1 database and R2 bucket automatically (needs Wrangler 4, set in the workflow). If that step errors, create `ai-portfolio-db` (D1) and `ai-portfolio-media` (R2) in the Cloudflare dashboard, add the D1 `database_id` to `wrangler.jsonc`, and re-run.
+## Deploy (GitHub Actions)
+This is its own project: its own repo, Worker (`ai-portfolio`), D1 database (`ai-portfolio-db`), Cloudinary folder (`portfolio`) and secrets. Nothing is shared with the finance research desk. Use a different `WRITE_KEY` from the finance one.
+Secrets: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `WRITE_KEY`, `ANTHROPIC_API_KEY`, `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`. Full step-by-step: `DEPLOY-GUIDE.md`.
+Commit to `main`. The first deploy creates the D1 database automatically. If that step errors, see Troubleshooting in `DEPLOY-GUIDE.md`.
 Set your name in `wrangler.jsonc` → `OWNER_NAME`. Model: `ANTHROPIC_MODEL`.
 
 ## First content to try

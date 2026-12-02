@@ -1,9 +1,11 @@
-// AI-chat-first portfolio. One Worker: public gallery API, owner-only chat tools, file uploads to R2.
+// AI-chat-first portfolio. One Worker: public gallery API, owner-only chat tools, file uploads to Cloudinary.
 const J = (d, s = 200) => new Response(JSON.stringify(d), { status: s, headers: { 'content-type': 'application/json' } });
 const isOwner = (r, e) => !!e.WRITE_KEY && r.headers.get('x-key') === e.WRITE_KEY;
 const P = s => { try { return JSON.parse(s) } catch { return null } };
 const S = v => JSON.stringify(v ?? null);
 const slug = s => String(s || 'misc').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'misc';
+const CDN = 'https://res.cloudinary.com/';
+const M = a => S((Array.isArray(a) ? a : []).filter(u => typeof u === 'string' && u.startsWith(CDN)));
 const row = r => ({ ...r, tags: P(r.tags) || [], media: P(r.media) || [], data: P(r.data) || {} });
 
 async function list(env, { collection, q, limit = 60 } = {}) {
@@ -16,14 +18,15 @@ async function list(env, { collection, q, limit = 60 } = {}) {
 async function add(env, items) {
   const st = env.DB.prepare('INSERT INTO items(collection,title,body,tags,media,data) VALUES(?,?,?,?,?,?)');
   const its = items.filter(i => i && i.title).slice(0, 100);
-  if (its.length) await env.DB.batch(its.map(i => st.bind(slug(i.collection), String(i.title).slice(0, 200), String(i.body || '').slice(0, 4000), S(i.tags || []), S(i.media || []), S(i.data || {}))));
+  if (its.length) await env.DB.batch(its.map(i => st.bind(slug(i.collection), String(i.title).slice(0, 200), String(i.body || '').slice(0, 4000), S(i.tags || []), M(i.media), S(i.data || {}))));
   return its.length;
 }
 async function upd(env, { id, ...f }) {
   const c = [], b = [];
   for (const k of ['title', 'body']) if (f[k] !== undefined) { c.push(k + '=?'); b.push(String(f[k])) }
   if (f.collection !== undefined) { c.push('collection=?'); b.push(slug(f.collection)) }
-  for (const k of ['tags', 'media', 'data']) if (f[k] !== undefined) { c.push(k + '=?'); b.push(S(f[k])) }
+  for (const k of ['tags', 'data']) if (f[k] !== undefined) { c.push(k + '=?'); b.push(S(f[k])) }
+  if (f.media !== undefined) { c.push('media=?'); b.push(M(f.media)) }
   if (f.pinned !== undefined) { c.push('pinned=?'); b.push(f.pinned ? 1 : 0) }
   if (!c.length) return { error: 'Nothing to change.' };
   await env.DB.prepare(`UPDATE items SET ${c.join(',')} WHERE id=?`).bind(...b, id).run();
@@ -32,7 +35,7 @@ async function upd(env, { id, ...f }) {
 
 const READ = [{ name: 'list_items', description: 'Search the portfolio. Filter by collection slug and/or a text query. Matching items are shown to the visitor as cards.', input_schema: { type: 'object', properties: { collection: { type: 'string' }, q: { type: 'string' } } } }];
 const WRITE = [
-  { name: 'add_items', description: 'Add 1-100 items. collection = short slug such as photos, projects, baseball-quiz, writing, contact, about. media = file keys from uploads. data = any extra fields (e.g. {question, answer, score, link}).', input_schema: { type: 'object', properties: { items: { type: 'array', items: { type: 'object', properties: { collection: { type: 'string' }, title: { type: 'string' }, body: { type: 'string' }, tags: { type: 'array', items: { type: 'string' } }, media: { type: 'array', items: { type: 'string' } }, data: { type: 'object' } }, required: ['collection', 'title'] } } }, required: ['items'] } },
+  { name: 'add_items', description: 'Add 1-100 items. collection = short slug such as photos, projects, baseball-quiz, writing, contact, about. media = Cloudinary URLs of uploaded files. data = any extra fields (e.g. {question, answer, score, link}).', input_schema: { type: 'object', properties: { items: { type: 'array', items: { type: 'object', properties: { collection: { type: 'string' }, title: { type: 'string' }, body: { type: 'string' }, tags: { type: 'array', items: { type: 'string' } }, media: { type: 'array', items: { type: 'string' } }, data: { type: 'object' } }, required: ['collection', 'title'] } } }, required: ['items'] } },
   { name: 'update_item', description: 'Change fields of one item by id. Set pinned true to feature it first.', input_schema: { type: 'object', properties: { id: { type: 'integer' }, collection: { type: 'string' }, title: { type: 'string' }, body: { type: 'string' }, tags: { type: 'array', items: { type: 'string' } }, media: { type: 'array', items: { type: 'string' } }, data: { type: 'object' }, pinned: { type: 'boolean' } }, required: ['id'] } },
   { name: 'delete_item', description: 'Delete one item by id. Ask the owner first.', input_schema: { type: 'object', properties: { id: { type: 'integer' } }, required: ['id'] } }];
 
@@ -48,7 +51,7 @@ async function runTool(env, name, i, out, owner) {
 
 const SYS = (env, owner) => `You are the assistant inside the personal portfolio of ${env.OWNER_NAME || 'the owner'}. Today is ${new Date().toISOString().slice(0, 10)}.
 Visitors browse a gallery and chat with you. Answer only from list_items results; never invent projects, dates, scores or contact details. Call list_items before answering anything about the owner's work, so matching items appear as cards. If nothing matches, say so. Keep answers short, plain prose, no headings.
-${owner ? `The owner is signed in and can add content by chatting. Use add_items: pick a collection slug (photos, projects, baseball-quiz, writing, contact, about, or a new one), a clear title, a short body, tags, media keys from uploaded files, and extra fields in data. For CSV/JSON/text uploads, create one item per row (max 100 per call). For images, look at them and write a title, a one-line description and tags; put the file key in media. Confirm what you added in one sentence. Ask before deleting anything.` : 'The visitor cannot change anything.'}`;
+${owner ? `The owner is signed in and can add content by chatting. Use add_items: pick a collection slug (photos, projects, baseball-quiz, writing, contact, about, or a new one), a clear title, a short body, tags, media URLs from uploaded files, and extra fields in data. For CSV/JSON/text uploads, create one item per row (max 100 per call). For images, look at them and write a title, a one-line description and tags; put the file URL in media. Confirm what you added in one sentence. Ask before deleting anything.` : 'The visitor cannot change anything.'}`;
 
 async function chat(req, env) {
   if (!env.ANTHROPIC_API_KEY) return J({ error: 'ANTHROPIC_API_KEY is not set on the Worker.' }, 503);
@@ -59,11 +62,8 @@ async function chat(req, env) {
   while (hist.length && hist[0].role !== 'user') hist.shift();
   while (hist.length && hist.at(-1).role === 'user') hist.pop();
   const content = [];
-  for (const f of files) if (['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(f.type)) {
-    const o = await env.MEDIA.get(f.key);
-    if (o && o.size < 3e6) { const u = new Uint8Array(await o.arrayBuffer()); let s = ''; for (let k = 0; k < u.length; k += 8192) s += String.fromCharCode(...u.subarray(k, k + 8192)); content.push({ type: 'image', source: { type: 'base64', media_type: f.type, data: btoa(s) } }) }
-  }
-  content.push({ type: 'text', text: text + (files.length ? '\n\nUploaded files (use these keys in media):\n' + files.map(f => `- ${f.key} (${f.name}, ${f.type})${f.text ? '\n  content:\n' + f.text : ''}`).join('\n') : '') });
+  for (const f of files) if (f.url?.startsWith(CDN) && /^image\//.test(f.type || '')) content.push({ type: 'image', source: { type: 'url', url: f.url.replace('/upload/', '/upload/w_1200,q_auto,f_jpg/') } });
+  content.push({ type: 'text', text: text + (files.length ? '\n\nUploaded files (use these URLs in media):\n' + files.map(f => `- ${f.url || '(text file, not stored)'} (${f.name}, ${f.type})${f.text ? '\n  content:\n' + f.text : ''}`).join('\n') : '') });
   const msgs = [...hist, { role: 'user', content }], out = {}; let answer = '';
   for (let n = 0; n < 6; n++) {
     const r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' }, body: JSON.stringify({ model: env.ANTHROPIC_MODEL || 'claude-sonnet-5-5', max_tokens: 1500, system: SYS(env, owner), tools: owner ? [...READ, ...WRITE] : READ, messages: msgs }) });
@@ -92,16 +92,14 @@ export default {
         if (!isOwner(req, env)) return J({ error: 'Owner key needed.' }, 401);
         const name = decodeURIComponent(req.headers.get('x-name') || 'file'), type = req.headers.get('content-type') || 'application/octet-stream', buf = await req.arrayBuffer();
         if (buf.byteLength > 10e6) return J({ error: 'Files must be under 10 MB.' }, 413);
-        const key = crypto.randomUUID().slice(0, 8) + '-' + name.replace(/[^\w.-]+/g, '_').slice(-60);
-        await env.MEDIA.put(key, buf, { httpMetadata: { contentType: type } });
-        const txt = /^text\/|json|csv/.test(type) || /\.(csv|txt|md|json)$/i.test(name);
-        return J({ key, name, type, text: txt ? new TextDecoder().decode(buf).slice(0, 24000) : '' });
-      }
-      if (p.startsWith('/media/') && m === 'GET') {
-        const o = await env.MEDIA.get(decodeURIComponent(p.slice(7)));
-        if (!o) return new Response('Not found', { status: 404 });
-        const type = o.httpMetadata?.contentType || 'application/octet-stream', safe = /^(image\/(jpeg|png|webp|gif|avif)|video\/|application\/pdf)/.test(type);
-        return new Response(o.body, { headers: { 'content-type': type, 'x-content-type-options': 'nosniff', 'cache-control': 'public, max-age=31536000, immutable', ...(safe ? {} : { 'content-disposition': 'attachment' }) } });
+        if (/^text\/|json|csv/.test(type) || /\.(csv|txt|md|json)$/i.test(name)) return J({ url: '', name, type, text: new TextDecoder().decode(buf).slice(0, 24000) });
+        if (!env.CLOUDINARY_CLOUD_NAME || !env.CLOUDINARY_API_KEY || !env.CLOUDINARY_API_SECRET) return J({ error: 'Cloudinary secrets are not set on the Worker.' }, 503);
+        const ts = String(Math.floor(Date.now() / 1000)), toSign = `folder=portfolio&timestamp=${ts}${env.CLOUDINARY_API_SECRET}`;
+        const sig = [...new Uint8Array(await crypto.subtle.digest('SHA-1', new TextEncoder().encode(toSign)))].map(x => x.toString(16).padStart(2, '0')).join('');
+        const fd = new FormData(); fd.set('file', new Blob([buf], { type }), name); fd.set('api_key', env.CLOUDINARY_API_KEY); fd.set('timestamp', ts); fd.set('folder', 'portfolio'); fd.set('signature', sig);
+        const r = await fetch(`https://api.cloudinary.com/v1_1/${env.CLOUDINARY_CLOUD_NAME}/auto/upload`, { method: 'POST', body: fd }), d = await r.json();
+        if (!r.ok) return J({ error: 'Cloudinary: ' + (d.error?.message || r.status) }, 502);
+        return J({ url: d.secure_url, name, type, text: '' });
       }
     } catch (e) { console.error(p, e); return J({ error: 'Something went wrong on the server.' }, 500) }
     return p.startsWith('/api/') ? J({ error: 'No such endpoint.' }, 404) : env.ASSETS.fetch(req);
