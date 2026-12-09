@@ -39,8 +39,8 @@ const WRITE = [
   { name: 'update_item', description: 'Change fields of one item by id. Set pinned true to feature it first.', input_schema: { type: 'object', properties: { id: { type: 'integer' }, collection: { type: 'string' }, title: { type: 'string' }, body: { type: 'string' }, tags: { type: 'array', items: { type: 'string' } }, media: { type: 'array', items: { type: 'string' } }, data: { type: 'object' }, pinned: { type: 'boolean' } }, required: ['id'] } },
   { name: 'delete_item', description: 'Delete one item by id. Ask the owner first.', input_schema: { type: 'object', properties: { id: { type: 'integer' } }, required: ['id'] } }];
 
-async function runTool(env, name, i, out, owner) {
-  if (name === 'list_items') { const r = await list(env, i); out.items = r; return r.map(x => ({ id: x.id, collection: x.collection, title: x.title, body: x.body.slice(0, 400), tags: x.tags, media: x.media, data: x.data })) }
+async function runTool(env, name, i, out, owner, scope) {
+  if (name === 'list_items') { let r = await list(env, i); if (scope?.length) r = r.filter(x => scope.includes(x.collection)); out.items = r; return r.map((x, k) => ({ n: k + 1, id: x.id, collection: x.collection, title: x.title, body: x.body.slice(0, 400), tags: x.tags, media: x.media, data: x.data })) }
   if (!owner) return { error: 'Only the owner can change the portfolio.' };
   out.changed = true;
   if (name === 'add_items') return { added: await add(env, i.items || []) };
@@ -50,7 +50,7 @@ async function runTool(env, name, i, out, owner) {
 }
 
 const SYS = (env, owner) => `You are the assistant inside the personal portfolio of ${env.OWNER_NAME || 'the owner'}. Today is ${new Date().toISOString().slice(0, 10)}.
-Visitors browse a gallery and chat with you. Answer only from list_items results; never invent projects, dates, scores or contact details. Call list_items before answering anything about the owner's work, so matching items appear as cards. If nothing matches, say so. Keep answers short, plain prose, no headings. Never say you added, changed or deleted something unless the tool result confirms it.
+Visitors browse a gallery and chat with you. Answer only from list_items results; never invent projects, dates, scores or contact details. Call list_items before answering anything about the owner's work, so matching items appear as cards. If nothing matches, say so. Answer in at most three short sentences of plain prose, no headings, no lists. Cite the items you used with their [n] numbers from list_items, like [1] or [2]; the visitor sees them as small source chips, so do not repeat item details. Never say you added, changed or deleted something unless the tool result confirms it.
 ${owner ? `The owner is signed in and can add content by chatting. Use add_items: pick a collection slug (photos, projects, baseball-quiz, writing, contact, about, or a new one), a clear title, a short body, tags, media URLs from uploaded files, and extra fields in data. For CSV/JSON/text uploads, create one item per row (max 100 per call). For images, look at them and write a title, a one-line description and tags; put the file URL in media. Photos: pictures of the owner go in collection photos with tags [\"me\"]. A picture of a project goes in collection photos (or on the project item) with data.project set to the exact project title, and a project item must exist with a description, year and live_url. To make a tile bigger set data.layout to big, wide or tall; to feature an item first use update_item with pinned true. update_item replaces tags, media and data completely when you pass them, so resend the existing values you want to keep (read them with list_items first). Confirm what you added in one sentence. Ask before deleting anything.` : 'The visitor cannot change anything.'}`;
 
 const strip = t => String(t || '').replace(/<think>[\s\S]*?(<\/think>|$)/g, '').trim();
@@ -85,7 +85,7 @@ async function describe(env, url) {
 async function chat(req, env) {
   if (!env.NVIDIA_API_KEY) return J({ error: 'NVIDIA_API_KEY is not set on the Worker.' }, 503);
   const b = await req.json().catch(() => ({})), owner = isOwner(req, env);
-  const text = String(b.text || '').slice(0, 6000), files = owner ? (b.files || []).slice(0, 6) : [];
+  const scope = (Array.isArray(b.scope) ? b.scope : []).map(slug).slice(0, 40), text = String(b.text || '').slice(0, 6000), files = owner ? (b.files || []).slice(0, 6) : [];
   if (!text && !files.length) return J({ error: 'Write a message first.' }, 400);
   const hist = (b.history || []).slice(-12).map(m => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.text || '(no text)').slice(0, 4000) }));
   while (hist.length && hist[0].role !== 'user') hist.shift();
@@ -114,12 +114,14 @@ async function chat(req, env) {
       for (const c of calls) {
         let v, inp = {};
         try { inp = JSON.parse(c.function.arguments || '{}') } catch { v = { error: 'The tool arguments were not valid JSON.' } }
-        if (!v) try { v = await runTool(env, c.function.name, inp, out, owner) } catch (e) { v = { error: String(e.message || e) } }
+        if (!v) try { v = await runTool(env, c.function.name, inp, out, owner, scope) } catch (e) { v = { error: String(e.message || e) } }
         msgs.push({ role: 'tool', tool_call_id: c.id, content: JSON.stringify(v).slice(0, 12000) });
       }
     }
   } catch (e) { return J({ error: String(e.message || e) }, 502) }
-  return J({ text: answer || 'Done.', items: (out.items || []).slice(0, 12), changed: !!out.changed });
+  const pool = out.items || [], cited = [...new Set([...answer.matchAll(/\[(\d+)\]/g)].map(m => +m[1]))].filter(n => pool[n - 1]);
+  const src = (cited.length ? cited : pool.slice(0, 3).map((_, k) => k + 1)).slice(0, 5).map(n => ({ n, id: pool[n - 1].id, collection: pool[n - 1].collection, title: pool[n - 1].title }));
+  return J({ text: answer || 'Done.', sources: src, changed: !!out.changed });
 }
 
 export default {
@@ -127,7 +129,7 @@ export default {
     const u = new URL(req.url), p = u.pathname, m = req.method;
     try {
       if (p === '/api/items' && m === 'GET') return J({ items: await list(env, { collection: u.searchParams.get('collection') || '', q: u.searchParams.get('q') || '' }) });
-      if (p === '/api/collections' && m === 'GET') return J({ items: (await env.DB.prepare('SELECT collection,COUNT(*) n FROM portfolio_items GROUP BY collection ORDER BY n DESC').all()).results });
+      if (p === '/api/collections' && m === 'GET') return J({ items: (await env.DB.prepare('SELECT collection,COUNT(*) n FROM portfolio_items GROUP BY collection ORDER BY n DESC').all()).results, owner: env.OWNER_NAME || '' });
       if (p === '/api/auth' && m === 'POST') return isOwner(req, env) ? J({ ok: true }) : J({ error: 'Wrong key.' }, 401);
       if (p === '/api/chat' && m === 'POST') return await chat(req, env);
       if (p === '/api/import' && m === 'POST') {
