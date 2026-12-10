@@ -23,7 +23,7 @@ async function add(env, items) {
 }
 async function upd(env, { id, ...f }) {
   const c = [], b = [];
-  for (const k of ['title', 'body']) if (f[k] !== undefined) { c.push(k + '=?'); b.push(String(f[k])) }
+  for (const [k, n] of [['title', 200], ['body', 4000]]) if (f[k] !== undefined) { c.push(k + '=?'); b.push(String(f[k]).slice(0, n)) }
   if (f.collection !== undefined) { c.push('collection=?'); b.push(slug(f.collection)) }
   for (const k of ['tags', 'data']) if (f[k] !== undefined) { c.push(k + '=?'); b.push(S(f[k])) }
   if (f.media !== undefined) { c.push('media=?'); b.push(M(f.media)) }
@@ -132,6 +132,13 @@ export default {
       if (p === '/api/collections' && m === 'GET') return J({ items: (await env.DB.prepare('SELECT collection,COUNT(*) n FROM portfolio_items GROUP BY collection ORDER BY n DESC').all()).results, owner: env.OWNER_NAME || '' });
       if (p === '/api/auth' && m === 'POST') return isOwner(req, env) ? J({ ok: true }) : J({ error: 'Wrong key.' }, 401);
       if (p === '/api/chat' && m === 'POST') return await chat(req, env);
+      if (p === '/api/item') {
+        if (!isOwner(req, env)) return J({ error: 'Owner key needed.' }, 401);
+        const b = await req.json().catch(() => ({})), id = +u.searchParams.get('id');
+        if (m === 'POST') return J({ added: await add(env, [b]) });
+        if (m === 'PUT' && id) return J(await upd(env, { id, ...b }));
+        if (m === 'DELETE' && id) { await env.DB.prepare('DELETE FROM portfolio_items WHERE id=?').bind(id).run(); return J({ ok: true }) }
+      }
       if (p === '/api/import' && m === 'POST') {
         if (!isOwner(req, env)) return J({ error: 'Owner key needed.' }, 401);
         const b = await req.json().catch(() => ({})), its = (b.items || []).filter(i => i && i.title).slice(0, 100);

@@ -10,6 +10,12 @@ Two interfaces, one site. **Chat** (`#/chat`) is the front door: visitors ask ab
 ## Deploy
 GitHub Actions deploys on every push to `main` (see `.github/workflows/deploy.yml`): it finds your existing D1 database, adds the `portfolio_items` table, deploys the `lord-kaelen` Worker and pushes the secrets from GitHub. Images live in Cloudinary. Nothing is shared with the finance research desk. Full steps: `DEPLOY-GUIDE.md`.
 
+## The three tabs
+- **Chat:** short answers with numbered markers and one "N sources" button. The "All sources" dropdown limits what it searches. Owners also get the Studio panel.
+- **Sources:** every record, searchable. Owners can open any record and edit it by hand (title, description, tags, details as `key: value` lines, photos), add a new one, or delete.
+- **Gallery:** photos only. Tap one for its record; project photos show the project's details.
+- **Mini pages:** open any item's full page (`#/i/<id>`) for a clean explainer with "Ask about this" and "Next in <collection>" links. Services work well as mini pages.
+
 ## First content to try
 "Add these photos to the gallery" (drop your 24 images from the old site), or upload a CSV of baseball quiz questions and say "turn this into my baseball quiz".
 
