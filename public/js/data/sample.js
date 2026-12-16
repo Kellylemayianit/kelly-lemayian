@@ -1,0 +1,9 @@
+export const OWNER='Kelly';
+export const THESIS_SAMPLE={version:1,asset:'EURUSD',title:'Dollar weakens, EUR/USD higher',bias:'Up',windowMin:45,windowMax:90,level:'1.0700',startedOn:'2026-11-06'};
+export const thesisDay=s=>Math.max(0,Math.floor((Date.now()-new Date(s+'T00:00:00Z'))/864e5));
+export const SUGGEST={fx:[['chart','What changed in the dollar this week?'],['target','Is my thesis still on track?'],['cols','Compare BTC, ETH and SOL against the dollar'],['edit','Show me EUR/USD with my thesis']],crypto:[['chart','Which chains gained the most value locked this week?'],['cols','Compare Solana, Base and Arbitrum'],['users','Where are stablecoin yields highest?'],['s','Tell me about Aave on DefiLlama']]};
+export const greeting=()=>{const h=new Date().getHours();return(h<12?'Good morning':h<18?'Good afternoon':'Good evening')+', '+OWNER};
+function seeded(seed){let s=0;for(const c of String(seed))s=(s*31+c.charCodeAt(0))>>>0;return()=>(s=(s*1664525+1013904223)>>>0)/4294967296}
+export function demoSeries(asset,days=90){const r=seeded(asset+days),base={EURUSD:1.08,DXY:104,BTC:90000,SOL:140,ETH:3200}[asset]||100,dec={EURUSD:4,DXY:2,BTC:0,ETH:0,SOL:2}[asset]??2;let v=base;const pts=[];
+for(let i=days;i>=0;i--){v*=1+(r()-.47)*.012;pts.push({t:new Date(Date.now()-i*864e5).toISOString().slice(0,10),v:+v.toFixed(dec+1)})}
+const l=pts.at(-1),b=pts[Math.max(0,pts.length-8)];return{type:'chart',asset,title:asset==='EURUSD'?'EUR/USD':asset==='DXY'?'Dollar index (DXY, calculated)':asset+'/USD',dec,unit:'sample',points:pts,summary:{latest:l.v,as_of:l.t,change_7d_pct:+((l.v/b.v-1)*100).toFixed(2),range_high:Math.max(...pts.map(x=>x.v)),range_low:Math.min(...pts.map(x=>x.v))},source:'Sample data (demo mode)',note:'Demo mode draws made-up prices.',thesis:asset==='EURUSD'?{day:thesisDay(THESIS_SAMPLE.startedOn),total:THESIS_SAMPLE.windowMax,bias:THESIS_SAMPLE.bias,level:THESIS_SAMPLE.level,started_on:THESIS_SAMPLE.startedOn}:null}}

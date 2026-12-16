@@ -1,0 +1,34 @@
+import {series,summary,ASSETS} from '../data/prices.js';import * as market from '../routes/market.js';import * as srch from '../routes/search.js';
+const ID=Object.keys(ASSETS);
+const j=async r=>{const b=await r.json();if(!r.ok)throw new Error(b.error||('HTTP '+r.status));return b};
+export const dayN=s=>Math.max(0,Math.floor((Date.now()-new Date(s+'T00:00:00Z'))/864e5));
+// Tools that only display something. They never need a follow-up round with the model.
+export const TERMINAL=new Set(['show_chart','show_table','suggest_followups']);
+export const LABELS={get_prices:'Checking prices',get_positioning:'Reading CFTC positioning',get_thesis:'Reading your thesis',get_crypto_flow:'Checking DefiLlama',search_defi:'Searching DefiLlama',defi_detail:'Looking up details',show_chart:'Building the chart',show_table:'Building the table',suggest_followups:'Thinking of next steps'};
+export const DEFS=[
+{name:'get_prices',description:'Latest value and 1, 7 and 30 day percentage changes for FX-side assets. Assets: EURUSD, DXY (calculated dollar index), BTC, ETH, SOL (all in USD). EUR/USD and DXY are ECB daily reference rates, not live.',input_schema:{type:'object',properties:{assets:{type:'array',items:{type:'string',enum:ID}}},required:['assets']}},
+{name:'get_positioning',description:'CFTC weekly positioning of leveraged funds (net = long minus short, in contracts). Markets: DXY (US dollar index futures), EUR (euro futures), EXY (euro index, typed in by the user). Returns the latest weeks.',input_schema:{type:'object',properties:{market:{type:'string',enum:['DXY','EUR','EXY']},weeks:{type:'integer',minimum:2,maximum:13}},required:['market']}},
+{name:'get_thesis',description:"The user's current market thesis (direction, window, wrong-if level, day count) and their latest check-ins.",input_schema:{type:'object',properties:{}}},
+{name:'get_crypto_flow',description:'Value locked (TVL) and 7-day change for the tracked chains, plus stablecoin supply and its 7-day change. TVL is in billions of USD.',input_schema:{type:'object',properties:{}}},
+{name:'search_defi',description:'Search DefiLlama for chains and protocols by name or symbol. Returns TVL and 7-day change.',input_schema:{type:'object',properties:{query:{type:'string'}},required:['query']}},
+{name:'defi_detail',description:'Details for one chain (TVL, 1/7/30 day change, biggest protocols) or one protocol (TVL, changes, category, chains). Use the exact name or slug from search_defi.',input_schema:{type:'object',properties:{kind:{type:'string',enum:['chain','protocol']},name:{type:'string'}},required:['kind','name']}},
+{name:'show_chart',description:'Open a price chart in the side panel. Call ONLY when the user asks to see, show, plot or chart something. If the asset matches the thesis, the thesis window and wrong-if line are drawn.',input_schema:{type:'object',properties:{asset:{type:'string',enum:ID},days:{type:'integer',enum:[30,90,365]}},required:['asset']}},
+{name:'show_table',description:'Open a comparison table in the side panel. Call ONLY when the user asks to compare or tabulate. Use only numbers you got from other tools. First column holds row labels.',input_schema:{type:'object',properties:{title:{type:'string'},columns:{type:'array',items:{type:'string'},maxItems:6},rows:{type:'array',items:{type:'array',items:{type:'string'},maxItems:6},maxItems:30},note:{type:'string'}},required:['title','columns','rows']}},
+{name:'suggest_followups',description:'Offer up to 3 short follow-up actions as buttons under your answer. Call once, last, with each label under 40 characters.',input_schema:{type:'object',properties:{labels:{type:'array',items:{type:'string'},maxItems:3}},required:['labels']}}];
+export async function overlay(env,a){const t=await env.DB.prepare('SELECT * FROM theses ORDER BY version DESC LIMIT 1').first();return t&&t.asset===a?{day:dayN(t.started_on),total:t.window_max,bias:t.bias,level:t.invalidation||'',started_on:t.started_on}:null}
+export function makeTools(env,emit){
+const thesis=async()=>{const t=await env.DB.prepare('SELECT * FROM theses ORDER BY version DESC LIMIT 1').first();return t?{...t,day:dayN(t.started_on)}:null};
+return async(name,i={})=>{switch(name){
+case'get_prices':{const out={};await Promise.all((i.assets||[]).filter(a=>ASSETS[a]).slice(0,5).map(async a=>{try{out[a]=summary(await series(a,35))}catch(e){out[a]={error:String(e.message||e)}}}));return out}
+case'get_positioning':{const m=i.market;if(m==='EXY'){const{results}=await env.DB.prepare('SELECT report_date,long_pos,short_pos FROM exy_cot ORDER BY report_date DESC LIMIT ?').bind(i.weeks||6).all();return results.length?{market:'EXY',source:'typed in by the user',weeks:results.map(x=>({report_date:x.report_date,long:x.long_pos,short:x.short_pos,net:x.long_pos-x.short_pos}))}:{market:'EXY',message:'The user has not typed in any EXY rows yet.'}}
+const{results}=await env.DB.prepare('SELECT report_date,lev_long,lev_short FROM cot_snapshots WHERE market=? ORDER BY report_date DESC LIMIT ?').bind(m,i.weeks||6).all();return results.length?{market:m,source:'CFTC Traders in Financial Futures, leveraged funds',latest_net:results[0].lev_long-results[0].lev_short,previous_net:results[1]?results[1].lev_long-results[1].lev_short:null,weeks:results.map(x=>({report_date:x.report_date,long:x.lev_long,short:x.lev_short,net:x.lev_long-x.lev_short}))}:{market:m,message:'No stored positioning yet. The user can run a sync from the Data status screen.'}}
+case'get_thesis':{const t=await thesis(),{results}=await env.DB.prepare('SELECT label,status,note,created_at FROM checkins ORDER BY id DESC LIMIT 5').all();return{thesis:t,recent_checkins:results}}
+case'get_crypto_flow':return j(await market.flow());
+case'search_defi':return j(await srch.search(new Request('https://x.test/api/search?q='+encodeURIComponent(String(i.query||'').slice(0,40)))));
+case'defi_detail':return j(await(i.kind==='chain'?srch.chain:srch.protocol)(new Request('https://x.test/api/x?'+(i.kind==='chain'?'name=':'slug=')+encodeURIComponent(String(i.name||'')))));
+case'show_chart':{const a=i.asset,s=await series(a,i.days||90),th=await overlay(env,a);
+emit('panel',{type:'chart',title:s.label,asset:a,dec:s.dec,unit:s.unit,points:s.points,summary:summary(s),source:s.source,note:s.note,thesis:th});return{opened:true,summary:summary(s),thesis_drawn:!!th}}
+case'show_table':{const cols=(i.columns||[]).slice(0,6).map(x=>String(x).slice(0,40)),rows=(i.rows||[]).slice(0,30).map(r=>r.slice(0,cols.length).map(x=>String(x).slice(0,60)));if(!cols.length||!rows.length)throw new Error('A table needs columns and rows.');
+emit('panel',{type:'table',title:String(i.title||'Comparison').slice(0,80),columns:cols,rows,note:String(i.note||'').slice(0,200)});return{opened:true}}
+case'suggest_followups':emit('chips',{labels:(i.labels||[]).slice(0,3).map(x=>String(x).slice(0,40))});return{ok:true}
+default:throw new Error('Unknown tool '+name)}}}
