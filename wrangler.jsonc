@@ -1,29 +1,10 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "research-desk",
+  "name": "lord-kaelen",
   "main": "src/index.js",
   "compatibility_date": "2025-11-01",
   "observability": { "enabled": true },
-  // Three model roles, all on NVIDIA's free catalog. Only "text" is used today.
-  //   NVIDIA_MODEL         chat and reports
-  //   NVIDIA_MODEL_VISION  reading chart images (later)   add the name here when you pick one
-  //   NVIDIA_MODEL_FAST    classification and routing (later)
-  // Optional settings (add under vars): PBKDF2_ITERATIONS (default 30000, max 100000 on a paid plan), ASK_PER_MINUTE (20),
-  // ASK_DAY_OFFSET_HOURS (3 = Nairobi). Optional secret CODE_SECRET signs the on-page code; WRITE_KEY is used if you set none.
-  "vars": { "NVIDIA_MODEL": "nvidia/nemotron-3-ultra-550b-a55b" },
-  "assets": {
-    "directory": "./public",
-    "binding": "ASSETS",
-    "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*"]
-  },
-  "d1_databases": [
-    {
-      "binding": "DB",
-      "database_name": "research-desk-db",
-      "database_id": "39c67d72-7a31-4307-94df-41239f4d78b7",
-      "migrations_dir": "migrations"
-    }
-  ],
-  "triggers": { "crons": ["30 21 * * 5", "0 6 * * 6"] }
+  "vars": { "OWNER_NAME": "Kelly Lemayian", "NVIDIA_MODEL": "nvidia/nemotron-3.5-lightning-30b-a3b" },
+  "assets": { "directory": "./public", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": ["/api/*"] },
+  "d1_databases": [{ "binding": "DB", "database_name": "ai-portfolio-db", "database_id": "PASTE_YOUR_D1_DATABASE_ID", "migrations_dir": "migrations" }]
 }
