@@ -10,6 +10,11 @@ Two interfaces, one site. **Chat** (`#/chat`) is the front door: visitors ask ab
 ## Deploy
 GitHub Actions deploys on every push to `main` (see `.github/workflows/deploy.yml`): it finds your existing D1 database, adds the `portfolio_items` table, deploys the `lord-kaelen` Worker and pushes the secrets from GitHub. Images live in Cloudinary. Nothing is shared with the finance research desk. Full steps: `DEPLOY-GUIDE.md`.
 
+## The assistant
+- **Retrieval:** each question is matched against every record (title, tags, description, details) and the best few go to the model as numbered context, so answers cite your own data.
+- **Short by default:** one to three sentences. It writes longer only when asked to present, explain in detail or write something up.
+- **Interviews and leads:** when a visitor shows intent it asks one question at a time (need, name, email or WhatsApp, location), confirms, then saves a lead. Leads appear on the Dashboard with a status you can change. Optional: set `LEAD_WEBHOOK_URL` in `wrangler.jsonc` `vars` to also post each lead to Slack, Discord, Make or Zapier.
+
 ## The three tabs
 - **Chat:** short answers with numbered markers and one "N sources" button. The "All sources" dropdown limits what it searches. Owners also get the Studio panel.
 - **Sources:** every record, searchable. Owners can open any record and edit it by hand (title, description, tags, details as `key: value` lines, photos), add a new one, or delete.

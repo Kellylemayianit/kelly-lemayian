@@ -34,14 +34,32 @@ async function upd(env, { id, ...f }) {
 }
 
 const READ = [{ name: 'list_items', description: 'Search the portfolio. Filter by collection slug and/or a text query. Matching items are shown to the visitor as cards.', input_schema: { type: 'object', properties: { collection: { type: 'string' }, q: { type: 'string' } } } }];
+const LEAD = [{ name: 'save_lead', description: "Save a visitor's contact details so the owner can follow up. Call only after the visitor agreed to share them and you have their name, what they need, and an email or a phone/WhatsApp number.", input_schema: { type: 'object', properties: { name: { type: 'string' }, email: { type: 'string' }, phone: { type: 'string' }, location: { type: 'string', description: 'City or country' }, need: { type: 'string', description: "The visitor's issue or goal in their own words" }, suggestion: { type: 'string', description: 'One or two sentences on how the owner could help, based on his services and projects' }, budget: { type: 'string' }, timeline: { type: 'string' } }, required: ['name', 'need'] } }];
+const OWNER_READ = [{ name: 'list_leads', description: 'List the latest leads (visitors who asked the owner to follow up).', input_schema: { type: 'object', properties: {} } }];
 const WRITE = [
   { name: 'add_items', description: 'Add 1-100 items. collection = short slug such as photos, projects, baseball-quiz, writing, contact, about. media = Cloudinary URLs of uploaded files. data = any extra fields (e.g. {question, answer, score, link}).', input_schema: { type: 'object', properties: { items: { type: 'array', items: { type: 'object', properties: { collection: { type: 'string' }, title: { type: 'string' }, body: { type: 'string' }, tags: { type: 'array', items: { type: 'string' } }, media: { type: 'array', items: { type: 'string' } }, data: { type: 'object' } }, required: ['collection', 'title'] } } }, required: ['items'] } },
   { name: 'update_item', description: 'Change fields of one item by id. Set pinned true to feature it first.', input_schema: { type: 'object', properties: { id: { type: 'integer' }, collection: { type: 'string' }, title: { type: 'string' }, body: { type: 'string' }, tags: { type: 'array', items: { type: 'string' } }, media: { type: 'array', items: { type: 'string' } }, data: { type: 'object' }, pinned: { type: 'boolean' } }, required: ['id'] } },
   { name: 'delete_item', description: 'Delete one item by id. Ask the owner first.', input_schema: { type: 'object', properties: { id: { type: 'integer' } }, required: ['id'] } }];
 
-async function runTool(env, name, i, out, owner, scope) {
-  if (name === 'list_items') { let r = await list(env, i); if (scope?.length) r = r.filter(x => scope.includes(x.collection)); out.items = r; return r.map((x, k) => ({ n: k + 1, id: x.id, collection: x.collection, title: x.title, body: x.body.slice(0, 400), tags: x.tags, media: x.media, data: x.data })) }
+async function saveLead(env, i, convo) {
+  const clean = (v, n) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+  const l = { name: clean(i.name, 80), email: clean(i.email, 120).toLowerCase(), phone: clean(i.phone, 40), location: clean(i.location, 80), need: clean(i.need, 600), suggestion: clean(i.suggestion, 600), budget: clean(i.budget, 80), timeline: clean(i.timeline, 80) };
+  if (!l.name || !l.need) return { error: 'Need the visitor name and what they need help with.' };
+  if (l.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(l.email)) return { error: 'That email looks invalid. Ask the visitor to check it.' };
+  if (l.phone && l.phone.replace(/\D/g, '').length < 7) return { error: 'That phone number looks too short. Ask the visitor to check it.' };
+  if (!l.email && !l.phone) return { error: 'Need an email address or a phone/WhatsApp number.' };
+  const recent = await env.DB.prepare("SELECT COUNT(*) n FROM portfolio_leads WHERE created_at > strftime('%Y-%m-%dT%H:%M:%SZ','now','-1 hour')").first();
+  if ((recent?.n || 0) >= 25) return { error: 'Too many requests right now. Ask the visitor to try again later.' };
+  await env.DB.prepare('INSERT INTO portfolio_leads(name,email,phone,location,need,suggestion,budget,timeline,convo) VALUES(?,?,?,?,?,?,?,?,?)').bind(l.name, l.email, l.phone, l.location, l.need, l.suggestion, l.budget, l.timeline, String(convo || '').slice(0, 3000)).run();
+  if (env.LEAD_WEBHOOK_URL) { try { await fetch(env.LEAD_WEBHOOK_URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: `New lead: ${l.name} (${l.email || l.phone}) from ${l.location || 'unknown location'}. Needs: ${l.need}`, lead: l }) }) } catch { } }
+  return { saved: true };
+}
+
+async function runTool(env, name, i, out, owner, scope, x) {
+  if (name === 'list_items') { let r = await list(env, i); if (scope?.length) r = r.filter(it => scope.includes(it.collection)); out.items = r; return r.slice(0, 12).map(it => ({ n: x.num(it), id: it.id, collection: it.collection, title: it.title, body: it.body.slice(0, 400), tags: it.tags, media: it.media, data: it.data })) }
+  if (name === 'save_lead') { const r = await saveLead(env, i, x.convo); if (r.saved) out.lead = true; return r }
   if (!owner) return { error: 'Only the owner can change the portfolio.' };
+  if (name === 'list_leads') return (await env.DB.prepare('SELECT id,name,email,phone,location,need,suggestion,status,created_at FROM portfolio_leads ORDER BY id DESC LIMIT 10').all()).results;
   out.changed = true;
   if (name === 'add_items') return { added: await add(env, i.items || []) };
   if (name === 'update_item') return upd(env, i);
@@ -49,10 +67,32 @@ async function runTool(env, name, i, out, owner, scope) {
   return { error: 'Unknown tool.' };
 }
 
-const SYS = (env, owner) => `You are the assistant inside the personal portfolio of ${env.OWNER_NAME || 'the owner'}. Today is ${new Date().toISOString().slice(0, 10)}.
-Visitors browse a gallery and chat with you. Answer only from list_items results; never invent projects, dates, scores or contact details. Call list_items before answering anything about the owner's work, so matching items appear as cards. If nothing matches, say so. Answer in at most three short sentences of plain prose, no headings, no lists. Cite the items you used with their [n] numbers from list_items, like [1] or [2]; the visitor sees them as small source chips, so do not repeat item details. Never say you added, changed or deleted something unless the tool result confirms it.
-${owner ? `The owner is signed in and can add content by chatting. Use add_items: pick a collection slug (photos, projects, baseball-quiz, writing, contact, about, or a new one), a clear title, a short body, tags, media URLs from uploaded files, and extra fields in data. For CSV/JSON/text uploads, create one item per row (max 100 per call). For images, look at them and write a title, a one-line description and tags; put the file URL in media. Photos: pictures of the owner go in collection photos with tags [\"me\"]. A picture of a project goes in collection photos (or on the project item) with data.project set to the exact project title, and a project item must exist with a description, year and live_url. To make a tile bigger set data.layout to big, wide or tall; to feature an item first use update_item with pinned true. update_item replaces tags, media and data completely when you pass them, so resend the existing values you want to keep (read them with list_items first). Confirm what you added in one sentence. Ask before deleting anything.` : 'The visitor cannot change anything.'}`;
+// Retrieval: rank every record against the question (title > tags > description > details), then give the best few to the model as numbered context.
+const STOP = new Set('the and for you your are was what who how can does about with from this that have has his her him she they them any tell me my our out not but all use get got let its were been will would could should into over than then there here when where which while more most some such only also very just like make made want need'.split(' '));
+const tok = s => String(s || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(w => w.length > 2 && !STOP.has(w)).map(w => w.replace(/(ing|ed)$/, '').replace(/(?<!s)s$/, ''));
+async function retrieve(env, q, scope, k = 6) {
+  let rows = await list(env, { limit: 200 }); if (scope?.length) rows = rows.filter(r => scope.includes(r.collection));
+  const qt = [...new Set(tok(q))];
+  const top = rows.map(r => { const T = tok(r.title), G = tok((r.tags || []).join(' ') + ' ' + r.collection), B = tok(r.body), D = tok(JSON.stringify(r.data || {})); let s = 0; for (const w of qt) { if (T.includes(w)) s += 3; if (G.includes(w)) s += 2; if (B.includes(w)) s += 1; if (D.includes(w)) s += 0.5 } return { r, s: s + (r.pinned ? 0.3 : 0) } }).filter(x => x.s >= 1).sort((a, b) => b.s - a.s).slice(0, k).map(x => x.r);
+  if (top.length < 3) for (const c of ['about', 'contact']) { const x = rows.find(r => r.collection === c && !top.includes(r)); if (x) top.push(x) }
+  return top;
+}
+const ctxText = (items, num) => items.map(x => `[${num(x)}] (${x.collection}) ${x.title}: ${String(x.body || '').replace(/\s+/g, ' ').slice(0, 500)}${Object.keys(x.data || {}).length ? ' | ' + Object.entries(x.data).map(([k, v]) => `${k}=${typeof v === 'object' ? JSON.stringify(v) : v}`).join(', ').slice(0, 300) : ''}`).join('\n').slice(0, 4500);
 
+const OWNER_TEXT = `The owner is signed in and can add content by chatting. Use add_items: pick a collection slug (photos, projects, baseball-quiz, writing, contact, about, or a new one), a clear title, a short body, tags, media URLs from uploaded files, and extra fields in data. For CSV/JSON/text uploads, create one item per row (max 100 per call). For images, look at them and write a title, a one-line description and tags; put the file URL in media. Photos: pictures of the owner go in collection photos with tags [\"me\"]. A picture of a project goes in collection photos (or on the project item) with data.project set to the exact project title, and a project item must exist with a description, year and live_url. To make a tile bigger set data.layout to big, wide or tall; to feature an item first use update_item with pinned true. update_item replaces tags, media and data completely when you pass them, so resend the existing values you want to keep (read them with list_items first). Confirm what you added in one sentence. Ask before deleting anything.`;
+const SYS = (env, owner, long) => { const n = env.OWNER_NAME || 'the owner'; return `You are ${n}'s personal assistant on his portfolio site. Speak to visitors as his assistant ("${n.split(' ')[0]} builds...", never "I built"). Today is ${new Date().toISOString().slice(0, 10)}.
+
+How to answer
+- Ground every claim about ${n}'s work in the numbered Context below and cite it with [n]. Never invent projects, prices, dates, availability or contact details. If the Context does not cover the question, say so plainly and offer to pass it to ${n}.
+- Keep it short: one to three sentences, under 60 words, plain prose, no headings, no bullet lists, at most one question per reply. ${long ? 'The visitor asked for something fuller: write it properly, up to about 250 words, in short paragraphs or a tight list.' : 'Write longer only when the visitor explicitly asks you to present, explain in detail, or write something up.'}
+- Do not repeat details that the source chips already show.
+
+Be a host, not a search box
+- When a visitor shows intent (wants to hire or get a quote, has a problem, asks what you can do for them), switch to interview mode. Ask ONE question at a time and skip anything already known. Order: what they are trying to solve; one clarifying question; then one sentence on how ${n.split(' ')[0]} could help, based on his services and projects [n]; ask if they would like ${n.split(' ')[0]} to follow up; their name; their email or WhatsApp/phone; their city or country; timeline or budget only if it comes up naturally.
+- Before saving, say in one line what you will send (name, contact, need) and ask for a yes. After a yes, call save_lead, then confirm that ${n.split(' ')[0]} will reply, without promising a time.
+- If the visitor is only browsing, answer and let them go. After several exchanges with clear interest and no details given, offer once: "Want me to take a few details so ${n.split(' ')[0]} can follow up?" Never push twice.
+- Never ask for sensitive data (ID numbers, passwords, payment details); if someone shares them, tell them not to.
+${owner ? OWNER_TEXT : 'The visitor cannot change anything.'}` };
 const strip = t => String(t || '').replace(/<think>[\s\S]*?(<\/think>|$)/g, '').trim();
 const oaTools = d => d.map(x => ({ type: 'function', function: { name: x.name, description: x.description, parameters: x.input_schema } }));
 // NVIDIA retires hosted models from time to time (HTTP 404/410). We try NVIDIA_MODEL, then NVIDIA_FALLBACK_MODELS (comma list), then these, and remember the one that works.
@@ -101,10 +141,14 @@ async function chat(req, env) {
     }
     note = '\n\nUploaded files (use these URLs in media):\n' + lines.join('\n');
   }
-  const msgs = [{ role: 'system', content: SYS(env, owner) }, ...hist, { role: 'user', content: (text || '(files)') + note }], out = {}; let answer = '';
+  const long = /\b(present|presentation|in detail|detailed|elaborate|essay|write (me )?(a|an|up)|full (story|breakdown|overview)|walk me through|pitch|proposal|bio)\b/i.test(text);
+  const reg = [], num = x => { let k = reg.findIndex(y => y.id === x.id); if (k < 0) { reg.push(x); k = reg.length - 1 } return k + 1 };
+  const ctx = ctxText(await retrieve(env, [...hist.filter(m => m.role === 'user').slice(-2).map(m => m.content), text].join(' '), scope), num);
+  const convo = [...hist.slice(-8).map(m => `${m.role === 'user' ? 'Visitor' : 'Assistant'}: ${m.content}`), 'Visitor: ' + text].join('\n');
+  const msgs = [{ role: 'system', content: SYS(env, owner, long) + '\n\nContext from the portfolio database (cite with [n]):\n' + (ctx || '(nothing relevant found)') }, ...hist, { role: 'user', content: (text || '(files)') + note }], out = {}; let answer = '';
   try {
     for (let n = 0; n < 6; n++) {
-      const d = await llm(env, { messages: msgs, tools: oaTools(owner ? [...READ, ...WRITE] : READ), tool_choice: 'auto', max_tokens: 1600, temperature: 0.2 });
+      const d = await llm(env, { messages: msgs, tools: oaTools(owner ? [...READ, ...LEAD, ...OWNER_READ, ...WRITE] : [...READ, ...LEAD]), tool_choice: 'auto', max_tokens: owner ? 1600 : long ? 1400 : 380, temperature: 0.2 });
       const m = d.choices?.[0]?.message;
       if (!m) return J({ error: 'The AI service returned nothing.' }, 502);
       if (strip(m.content)) answer = strip(m.content);
@@ -114,14 +158,14 @@ async function chat(req, env) {
       for (const c of calls) {
         let v, inp = {};
         try { inp = JSON.parse(c.function.arguments || '{}') } catch { v = { error: 'The tool arguments were not valid JSON.' } }
-        if (!v) try { v = await runTool(env, c.function.name, inp, out, owner, scope) } catch (e) { v = { error: String(e.message || e) } }
+        if (!v) try { v = await runTool(env, c.function.name, inp, out, owner, scope, { num, convo }) } catch (e) { v = { error: String(e.message || e) } }
         msgs.push({ role: 'tool', tool_call_id: c.id, content: JSON.stringify(v).slice(0, 12000) });
       }
     }
   } catch (e) { return J({ error: String(e.message || e) }, 502) }
-  const pool = out.items || [], cited = [...new Set([...answer.matchAll(/\[(\d+)\]/g)].map(m => +m[1]))].filter(n => pool[n - 1]);
-  const src = (cited.length ? cited : pool.slice(0, 3).map((_, k) => k + 1)).slice(0, 5).map(n => ({ n, id: pool[n - 1].id, collection: pool[n - 1].collection, title: pool[n - 1].title }));
-  return J({ text: answer || 'Done.', sources: src, changed: !!out.changed });
+  const cited = [...new Set([...answer.matchAll(/\[(\d+)\]/g)].map(m => +m[1]))].filter(n => reg[n - 1]);
+  const src = cited.slice(0, 5).map(n => ({ n, id: reg[n - 1].id, collection: reg[n - 1].collection, title: reg[n - 1].title }));
+  return J({ text: answer || 'Done.', sources: src, changed: !!out.changed, lead: !!out.lead });
 }
 
 export default {
@@ -132,6 +176,16 @@ export default {
       if (p === '/api/collections' && m === 'GET') return J({ items: (await env.DB.prepare('SELECT collection,COUNT(*) n FROM portfolio_items GROUP BY collection ORDER BY n DESC').all()).results, owner: env.OWNER_NAME || '' });
       if (p === '/api/auth' && m === 'POST') return isOwner(req, env) ? J({ ok: true }) : J({ error: 'Wrong key.' }, 401);
       if (p === '/api/chat' && m === 'POST') return await chat(req, env);
+      if (p === '/api/leads' && m === 'GET') {
+        if (!isOwner(req, env)) return J({ error: 'Owner key needed.' }, 401);
+        return J({ leads: (await env.DB.prepare('SELECT * FROM portfolio_leads ORDER BY id DESC LIMIT 200').all()).results });
+      }
+      if (p === '/api/lead') {
+        if (!isOwner(req, env)) return J({ error: 'Owner key needed.' }, 401);
+        const id = +u.searchParams.get('id'), b = await req.json().catch(() => ({}));
+        if (m === 'PUT' && id && ['new', 'contacted', 'won', 'closed'].includes(b.status)) { await env.DB.prepare('UPDATE portfolio_leads SET status=? WHERE id=?').bind(b.status, id).run(); return J({ ok: true }) }
+        if (m === 'DELETE' && id) { await env.DB.prepare('DELETE FROM portfolio_leads WHERE id=?').bind(id).run(); return J({ ok: true }) }
+      }
       if (p === '/api/item') {
         if (!isOwner(req, env)) return J({ error: 'Owner key needed.' }, 401);
         const b = await req.json().catch(() => ({})), id = +u.searchParams.get('id');
